@@ -5,7 +5,7 @@ sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 import pandas as pd
 
-from plugins.google_bigquery import internalGoogleBigqueryLoader
+from plugins.google_bigquery import InternalGoogleBigqueryLoader
 
 def load_ad_creative(
     *,
@@ -20,7 +20,7 @@ def load_ad_creative(
         2. Validate output direction for Google BigQuery
         3. Set primary key(s) to advertiser_id and ad_id
         4. Use UPSERT mode with temporary table for deduplication
-        5. Make internalGoogleBigQueryLoader API call
+        5. Make InternalGoogleBigqueryLoader API call
     ---
     Returns:
         None
@@ -40,7 +40,7 @@ def load_ad_creative(
         f"{direction}..."
     )
     
-    loader = internalGoogleBigqueryLoader()
+    loader = InternalGoogleBigqueryLoader()
 
     loader.load(
         df=df,
