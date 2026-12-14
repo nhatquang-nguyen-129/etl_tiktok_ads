@@ -451,7 +451,7 @@ Cả hai partition theo `date`.
 | Grain | ngày × campaign | ngày × ad |
 | Cluster | `advertiser_id`, `campaign_id` | `advertiser_id`, `ad_id` |
 | Thời gian | `date`, `month` (`YYYY-MM`), `year` | Như bên trái |
-| Định danh | `department`, `account`, `advertiser_id`, `campaign_id`, `campaign_name`, `campaign_status` | `department`, `account`, `advertiser_id`, `campaign_id` (lấy từ campaign metadata), `adgroup_id`, `ad_id`, `ad_name`, `ad_status`, `video_id`, `video_cover_url` |
+| Định danh | `department`, `account`, `advertiser_id`, `campaign_id`, `campaign_name`, `campaign_status` | `department`, `account`, `advertiser_id`, `campaign_id` (lấy từ ad metadata, L03), `adgroup_id`, `ad_id`, `ad_name`, `ad_status`, `video_id`, `video_cover_url` |
 | Metric | `impressions`, `clicks`, `spend`, `result`, `result_type`, `engaged_view_15s`, `purchase` | `impressions`, `clicks`, `spend`, `result`, `optimization_event`, `engaged_view_15s`, `purchase` |
 | Từ tên campaign | `platform`, `objective`, `budget_group`, `region`, `category_level_1`, `optimization`, `track`, `pillar`, `group` | Như bên trái |
 | Từ tên adgroup | – | `adgroup_name`, `location`, `gender`, `age`, `audience`, `format`, `strategy`, `angle`, `content`, `type` |
