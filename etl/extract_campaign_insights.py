@@ -96,6 +96,14 @@ def extract_campaign_insights(
 
             data = resp.json()
 
+            if not isinstance(data, dict):
+
+                raise requests.exceptions.JSONDecodeError(
+                    "Response body is not a JSON object",
+                    resp.text,
+                    0,
+                )
+
         # Retryable request error
         except (
             requests.exceptions.Timeout,

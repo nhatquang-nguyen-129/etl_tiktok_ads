@@ -73,6 +73,14 @@ def extract_ad_creative(
 
             data = resp.json()
 
+            if not isinstance(data, dict):
+
+                raise requests.exceptions.JSONDecodeError(
+                    "Response body is not a JSON object",
+                    resp.text,
+                    0,
+                )
+
         # Retryable request error
         except (
             requests.exceptions.Timeout,
@@ -185,7 +193,7 @@ def extract_ad_creative(
 
         block = data.get("data") or {}
 
-        batch = block.get("list", [])
+        batch = block.get("list") or []
 
         for record in batch:
 
@@ -199,9 +207,9 @@ def extract_ad_creative(
                 },
             )
 
-        page_info = data.get("data", {}).get("page_info", {})
+        page_info = block.get("page_info") or {}
 
-        total_page = page_info.get("total_page", 1)
+        total_page = page_info.get("total_page") or 1
 
         page += 1
 

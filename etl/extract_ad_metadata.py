@@ -91,6 +91,14 @@ def extract_ad_metadata(
 
         data = resp.json()
 
+        if not isinstance(data, dict):
+
+            raise requests.exceptions.JSONDecodeError(
+                "Response body is not a JSON object",
+                resp.text,
+                0,
+            )
+
         # Retryable request error
     except (
         requests.exceptions.Timeout,
@@ -213,13 +221,24 @@ def extract_ad_metadata(
 
         raise error
 
-    advertiser_name = data["data"]["list"][0].get("name")
+    advertiser_list = (data.get("data") or {}).get("list") or []
 
-    print(
-        "✅ [EXTRACT] Successfully extracted TikTok Ads advertiser_name "
-        f"{advertiser_name} for advertiser_id "
-        f"{advertiser_id}."
-    )
+    advertiser_name = advertiser_list[0].get("name") if advertiser_list else None
+
+    if advertiser_name is None:
+
+        print(
+            "⚠️ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
+            f"{advertiser_id} due to empty advertiser list then advertiser_name will be empty."
+        )
+
+    else:
+
+        print(
+            "✅ [EXTRACT] Successfully extracted TikTok Ads advertiser_name "
+            f"{advertiser_name} for advertiser_id "
+            f"{advertiser_id}."
+        )
 
     # Make TikTok Ads API call for ad metadata
     EXTRACT_FAILED_LIMIT = 3
@@ -270,6 +289,14 @@ def extract_ad_metadata(
             resp.raise_for_status()
 
             data = resp.json()
+
+            if not isinstance(data, dict):
+
+                raise requests.exceptions.JSONDecodeError(
+                    "Response body is not a JSON object",
+                    resp.text,
+                    0,
+                )
 
         # Retryable request error
         except (
@@ -410,7 +437,7 @@ def extract_ad_metadata(
 
         block = data.get("data") or {}
 
-        batch = block.get("list", [])
+        batch = block.get("list") or []
 
         if batch:
 
