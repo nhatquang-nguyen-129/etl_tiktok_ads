@@ -1,7 +1,7 @@
 import os
 import sys
 from pathlib import Path
-ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
+ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[0]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 from datetime import (
@@ -130,9 +130,9 @@ def main():
     except Exception as e:
 
         raise RuntimeError(
-            "❌ [MAIN] Failed to initialize Google Secret Manager client due to."
+            "❌ [MAIN] Failed to initialize Google Secret Manager client due to "
             f"{e}."
-        )
+        ) from e
 
     # Resolve advertiser_id from Google Secret Manager
     try:
@@ -167,7 +167,7 @@ def main():
         raise RuntimeError(
             "❌ [MAIN] Failed to retrieve TikTok Ads account_id from Google Secret Manager due to "
             f"{e}."
-        )
+        ) from e
 
     # Resolve access_token from Google Secret Manager
     try:
@@ -200,7 +200,7 @@ def main():
         raise RuntimeError(
             "❌ [MAIN] Failed to retrieve TikTok Ads access token from Google Secret Manager due to "
             f"{e}."
-        )
+        ) from e
 
     # Execute DAGS
     dags_tiktok_ads(

@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[2]
+ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 import pandas as pd
@@ -62,6 +62,8 @@ def transform_ad_insights(
             "❌ [TRANSFORM] Failed to transform validated DataFrame for TikTok Ads ad insights due to missing required column(s) "
             f"{sorted(missing_cols)}"
         )
+
+    df = df.copy()
 
     # Parse numeric metrics
     for col in [

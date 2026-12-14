@@ -72,11 +72,11 @@ def backfill():
 
         end_date = datetime.strptime(args.end_date, "%Y-%m-%d").strftime("%Y-%m-%d")
 
-    except ValueError:
+    except ValueError as e:
 
         raise ValueError(
             "❌ [BACKFILL] Failed to execute TikTok Ads ad insights backfill due to start_date and end_date must be in YYYY-MM-DD format."
-        )
+        ) from e
 
     if start_date > end_date:
 
@@ -114,9 +114,9 @@ def backfill():
     except Exception as e:
 
         raise RuntimeError(
-            "❌ [BACKFILL] Failed to initialize Google Secret Manager client due to."
+            "❌ [BACKFILL] Failed to initialize Google Secret Manager client due to "
             f"{e}."
-        )
+        ) from e
 
     # Resolve advertiser_id from Google Secret Manager
     try:
@@ -151,7 +151,7 @@ def backfill():
         raise RuntimeError(
             "❌ [BACKFILL] Failed to retrieve TikTok Ads advertiser_id from Google Secret Manager due to "
             f"{e}."
-        )
+        ) from e
 
     # Resolve access_token from Google Secret Manager
     try:
@@ -184,7 +184,7 @@ def backfill():
         raise RuntimeError(
             "❌ [BACKFILL] Failed to retrieve TikTok Ads access token from Google Secret Manager due to "
             f"{e}."
-        )
+        ) from e
 
     # Execute DAGS
     dags_ad_insights(
