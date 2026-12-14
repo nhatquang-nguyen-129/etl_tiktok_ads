@@ -24,21 +24,21 @@ def load_campaign_insights(
     ---
     Returns:
         None
-    """    
+    """
 
     if df.empty:
-        
+
         print(
             "⚠️ [LOADER] Empty TikTok Ads campaign insights then loading will be suspended."
         )
-        
+
         return
 
     print(
         "🔄 [LOADER] Triggering to load TikTok Ads campaign insights with "
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
-        )
+    )
 
     loader = InternalGoogleBigqueryLoader()
 

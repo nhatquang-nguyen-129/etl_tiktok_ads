@@ -38,9 +38,9 @@ def transform_campaign_metadata(
     required_cols = {
         "advertiser_id",
         "campaign_id",
-        "campaign_name"
-        }
-    
+        "campaign_name",
+    }
+
     actual_cols = {
         str(col).strip()
         for col in df.columns
@@ -66,14 +66,14 @@ def transform_campaign_metadata(
         )
 
     df = df.copy()
-    
+
     df["platform"] = "TikTok"
-    
+
     df = df.rename(columns={"objective": "result_type"})
-    
+
     df = df.assign(
         objective=df["campaign_name"].fillna("").str.split("|").str[0].fillna("unknown"),
-        budget_group=df["campaign_name"].fillna("").str.split("|").str[1].fillna("unknown"),        
+        budget_group=df["campaign_name"].fillna("").str.split("|").str[1].fillna("unknown"),
         region=df["campaign_name"].fillna("").str.split("|").str[2].fillna("unknown"),
         category_level_1=df["campaign_name"].fillna("").str.split("|").str[3].fillna("unknown"),
         optimization=df["campaign_name"].fillna("").str.split("|").str[6].fillna("unknown"),

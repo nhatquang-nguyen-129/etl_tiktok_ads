@@ -1,8 +1,8 @@
-{{ 
+{{
   config(
     materialized = 'ephemeral',
     tags = ['int', 'tiktok', 'ad']
-  ) 
+  )
 }}
 
 select
@@ -14,7 +14,7 @@ select
     insights.account,
     insights.advertiser_id,
     insights.ad_id,
-    
+
     insights.impressions,
     insights.clicks,
     insights.spend,
@@ -26,19 +26,19 @@ select
 
     case
         when ad.operation_status in (
-            'ENABLE', 
+            'ENABLE',
             'AUDIT'
             ) then '🟢'
 
         when ad.operation_status in (
-            'DISABLE', 
+            'DISABLE',
             'PAUSED'
             ) then '⚪'
 
         when ad.operation_status in (
-            'REJECT', 
-            'DELETE', 
-            'INVALID', 
+            'REJECT',
+            'DELETE',
+            'INVALID',
             'FROZEN'
             ) then '🔴'
 

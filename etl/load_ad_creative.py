@@ -24,14 +24,14 @@ def load_ad_creative(
     ---
     Returns:
         None
-    """      
+    """
 
     if df.empty:
-        
+
         print(
             "⚠️ [LOADER] Empty TikTok Ads ad creative then loading will be suspended."
         )
-        
+
         return
 
     print(
@@ -39,7 +39,7 @@ def load_ad_creative(
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
     )
-    
+
     loader = InternalGoogleBigqueryLoader()
 
     loader.load(
@@ -47,8 +47,8 @@ def load_ad_creative(
         direction=direction,
         mode="upsert",
         keys=[
-            "advertiser_id", 
-            "video_id"
+            "advertiser_id",
+            "video_id",
         ],
         partition=None,
         cluster=[

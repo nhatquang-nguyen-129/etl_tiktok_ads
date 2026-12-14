@@ -49,7 +49,7 @@ def dags_ad_insights(
     ---
     Returns:
         1. None:
-    """       
+    """
 
     print(
         "🔄 [DAGS] Trigger to update TikTok Ads ad insights with advertiser_id "
@@ -60,21 +60,21 @@ def dags_ad_insights(
 
     # ETL for TikTok Ads ad insights
     DAGS_INSIGHTS_ATTEMPTS = 3
-    
+
     DAGS_INSIGHTS_COOLDOWN = 60
 
     dags_start_date = datetime.strptime(start_date, "%Y-%m-%d").date()
-    
+
     dags_end_date   = datetime.strptime(end_date, "%Y-%m-%d").date()
 
     total_ad_ids: set[str] = set()
 
     while dags_start_date <= dags_end_date:
-        
+
         dags_split_date = dags_start_date.strftime("%Y-%m-%d")
 
         for attempt in range(1, DAGS_INSIGHTS_ATTEMPTS + 1):
-        
+
             try:
 
         # Extract
@@ -93,13 +93,13 @@ def dags_ad_insights(
                 )
 
                 if insights.empty:
-                    
+
                     print(
                         "⚠️ [DAGS] No TikTok Ads ad insights extracted from advertiser_id "
                         f"{advertiser_id} then DAG execution for "
                         f"{dags_split_date} will be suspended."
                     )
-                    
+
                     break
 
         # Transform
@@ -114,18 +114,18 @@ def dags_ad_insights(
 
         # Load
                 year  = pd.to_datetime(insights["date"].iloc[0]).year
-                
+
                 month = pd.to_datetime(insights["date"].iloc[0]).month
 
                 daily_ad_ids = set(insights["ad_id"].dropna().unique())
-                
+
                 total_ad_ids.update(daily_ad_ids)
 
                 _ad_insights_direction = (
                     f"{PROJECT}."
                     f"{COMPANY}_dataset_tiktok_api_raw."
                     f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_ad_m{month:02d}{year}"
-                )              
+                )
 
                 print(
                     "🔄 [DAGS] Trigger to load TikTok Ads ad insights from advertiser_id "
@@ -142,9 +142,9 @@ def dags_ad_insights(
                 break
 
             except Exception as e:
-                
+
                 retryable = getattr(e, "retryable", False)
-                
+
                 print(
                     "⚠️ [DAGS] Failed to trigger TikTok Ads ad insights extraction with "
                     f"{dags_split_date} for "
@@ -153,14 +153,14 @@ def dags_ad_insights(
                 )
 
                 if not retryable:
-                    
+
                     raise RuntimeError(
                         "❌ [DAGS] Failed to trigger TikTok Ads ad insights extraction for "
                         f"{dags_split_date} due to non-retryable error then DAG execution will be suspended."
                     ) from e
 
                 if attempt == DAGS_INSIGHTS_ATTEMPTS:
-                    
+
                     raise RuntimeError(
                         "❌ [DAGS] Failed to trigger TikTok Ads ad insights extraction with "
                         f"{dags_split_date} for "
@@ -168,7 +168,7 @@ def dags_ad_insights(
                     ) from e
 
                 wait_to_retry = 60 + (attempt - 1) * 30
-                
+
                 print(
                     "🔄 [DAGS] Waiting "
                     f"{wait_to_retry} second(s) before retrying TikTok Ads ad insights extraction "
@@ -178,9 +178,9 @@ def dags_ad_insights(
                 time.sleep(wait_to_retry)
 
         dags_start_date += timedelta(days=1)
-        
+
         if dags_start_date <= dags_end_date:
-            
+
             print(
                 "🔄 [DAGS] Waiting "
                 f"{DAGS_INSIGHTS_COOLDOWN} second(s) cooldown before processing next date of TikTok Ads ad insights extraction..."
@@ -269,7 +269,6 @@ def dags_ad_insights(
         "✅ [DAGS] Successfully triggered TikTok Ads ad metadata extraction for "
         f"{final_ad_ids}/{len(total_ad_ids)} ad_id(s) with "
         f"{attempt}/{DAGS_AD_ATTEMPTS} attempts in total."
-        
     )
 
         # Transform
@@ -280,15 +279,15 @@ def dags_ad_insights(
 
     df_ad_metadatas = transform_ad_metadata(df_ad_metadatas)
 
-    # Load    
+    # Load
     _ad_metadata_direction = (
         f"{PROJECT}."
         f"{COMPANY}_dataset_tiktok_api_raw."
         f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_ad_metadata"
     )
-    
+
     print(
-        "🔄 [DAGS] Trigger to load TikTok Ads ad metadata for "       
+        "🔄 [DAGS] Trigger to load TikTok Ads ad metadata for "
         f"{len(df_ad_metadatas)} row(s) for "
         f"{_ad_metadata_direction}..."
     )
@@ -313,20 +312,20 @@ def dags_ad_insights(
         )
 
         try:
-            
+
             df_ad_creative = extract_ad_creative(
                 access_token=access_token,
                 advertiser_id=advertiser_id,
             )
 
             if not df_ad_creative.empty:
-            
+
                 dfs_ad_creative.append(df_ad_creative)
 
             break
 
         except Exception as e:
-            
+
             retryable = getattr(e, "retryable", False)
 
             print(
@@ -337,13 +336,13 @@ def dags_ad_insights(
             )
 
             if not retryable:
-                
+
                 raise RuntimeError(
                     "❌ [DAGS] Failed to trigger TikTok Ads ad creative extraction due to non-retryable error then DAG execution will be suspended."
                 ) from e
 
             if attempt == DAGS_CREATIVE_ATTEMPTS:
-                
+
                 raise RuntimeError(
                     "❌ [DAGS] Failed to trigger TikTok Ads ad creative extraction due to exceeded attempt limit then DAG execution will be suspended."
                 ) from e
@@ -366,16 +365,16 @@ def dags_ad_insights(
 
         # Load
     _ad_creative_direction = (
-            f"{PROJECT}."
-            f"{COMPANY}_dataset_tiktok_api_raw."
-            f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_ad_creative"
-        )
+        f"{PROJECT}."
+        f"{COMPANY}_dataset_tiktok_api_raw."
+        f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_ad_creative"
+    )
 
     print(
         "🔄 [DAGS] Trigger to load TikTok Ads ad creative for "
         f"{len(df_ad_creatives)} row(s) to "
-        f"{_ad_creative_direction}..."        
-    )    
+        f"{_ad_creative_direction}..."
+    )
 
     load_ad_creative(
         df=df_ad_creatives,
@@ -480,24 +479,24 @@ def dags_ad_insights(
         f"{PROJECT}."
         f"{COMPANY}_dataset_tiktok_api_raw."
         f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_campaign_metadata"
-    )  
+    )
 
     print(
         "🔄 [DAGS] Trigger to load TikTok Ads campaign metadata for "
         f"{len(df_campaign_metadatas)} row(s) to "
-        f"{_campaign_metadata_direction}..."       
+        f"{_campaign_metadata_direction}..."
     )
 
     load_campaign_metadata(
         df=df_campaign_metadatas,
         direction=_campaign_metadata_direction,
     )
-   
+
     # Materialization with dbt
     print(
         "🔄 [DAGS] Trigger to materialize TikTok Ads ad insights with dbt..."
     )
-    
+
     dbt_tiktok_ads(
         google_cloud_project=PROJECT,
         select="tag:mart,tag:ad",

@@ -24,22 +24,22 @@ def load_campaign_metadata(
     ---
     Returns:
         None
-    """      
+    """
 
     if df.empty:
-        
+
         print(
             "⚠️ [LOADER] Empty TikTok Ads campaign metadata then loading will be suspended."
         )
-        
+
         return
 
     print(
         "🔄 [LOADER] Triggering to load TikTok Ads campaign metadata with "
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
-        )
-    
+    )
+
     loader = InternalGoogleBigqueryLoader()
 
     loader.load(
@@ -47,8 +47,8 @@ def load_campaign_metadata(
         direction=direction,
         mode="upsert",
         keys=[
-            "advertiser_id", 
-            "campaign_id"
+            "advertiser_id",
+            "campaign_id",
         ],
         partition=None,
         cluster=[

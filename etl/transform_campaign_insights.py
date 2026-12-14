@@ -65,8 +65,8 @@ def transform_campaign_insights(
 
     # Parse numeric metrics
     for col in [
-        "impressions", 
-        "clicks", 
+        "impressions",
+        "clicks",
         "spend",
         "result",
         "engaged_view_15s",
@@ -77,26 +77,26 @@ def transform_campaign_insights(
         "purchase",
         "messaging_total_conversation_tiktok_direct_message",
     ]:
-        
+
         if col in df.columns:
-        
+
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
     # Parse date dimension
     if "stat_time_day" in df.columns:
-        
+
         dt = pd.to_datetime(df["stat_time_day"], errors="coerce", utc=True)
-        
+
         df["date"] = dt.dt.floor("D")
-        
+
         df["year"] = dt.dt.year
-        
+
         df["month"] = dt.dt.strftime("%Y-%m")
 
     # Drop raw columns
     df = df.drop(
         columns=["stat_time_day"],
-        errors="ignore"
+        errors="ignore",
     )
 
     print(

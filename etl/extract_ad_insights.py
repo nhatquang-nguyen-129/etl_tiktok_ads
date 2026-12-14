@@ -34,8 +34,8 @@ def extract_ad_insights(
     }
 
     timeout = (
-        30, 
-        600
+        30,
+        600,
     )
 
     ad_insights_url = "https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/"
@@ -254,7 +254,7 @@ def extract_ad_insights(
         row = {}
 
         row.update(record.get("dimensions", {}))
-        
+
         row.update(record.get("metrics", {}))
 
         row["advertiser_id"] = advertiser_id

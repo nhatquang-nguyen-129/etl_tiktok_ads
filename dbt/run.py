@@ -9,7 +9,7 @@ import subprocess
 def dbt_tiktok_ads(
     *,
     google_cloud_project: str,
-    select: str
+    select: str,
 ):
     """
     DBT Execution for TikTok Ads
@@ -30,7 +30,7 @@ def dbt_tiktok_ads(
         "build",
         "--profiles-dir", ".",
         "--select", select,
-        "--no-write-json"
+        "--no-write-json",
     ]
 
     print(
@@ -48,7 +48,7 @@ def dbt_tiktok_ads(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            bufsize=1
+            bufsize=1,
         )
 
         for line in process.stdout:
@@ -73,7 +73,7 @@ def dbt_tiktok_ads(
         )
 
     except Exception as e:
-        
+
         raise RuntimeError(
             "❌ [DBT] Unexpected error while executing dbt build for TikTok Ads "
             f"{select} to Google Cloud Project "

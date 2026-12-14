@@ -41,8 +41,8 @@ def transform_ad_metadata(
         "adgroup_name",
         "ad_id",
         "ad_name",
-        }
-    
+    }
+
     actual_cols = {
         str(col).strip()
         for col in df.columns
@@ -79,8 +79,8 @@ def transform_ad_metadata(
         strategy=lambda df: df["adgroup_name"].fillna("").str.split("|").str[5].fillna("unknown"),
         angle=lambda df: df["adgroup_name"].fillna("").str.split("|").str[6].fillna("unknown"),
         content=lambda df: df["adgroup_name"].fillna("").str.split("|").str[7].fillna("unknown"),
-        type=lambda df: df["adgroup_name"].fillna("").str.split("|").str[8].fillna("unknown")
-    )  
+        type=lambda df: df["adgroup_name"].fillna("").str.split("|").str[8].fillna("unknown"),
+    )
 
     # Add columns here when they are confirmed unnecessary
     df = df.drop(

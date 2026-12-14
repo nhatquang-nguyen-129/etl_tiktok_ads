@@ -62,11 +62,11 @@ def transform_ad_insights(
             "❌ [TRANSFORM] Failed to transform validated DataFrame for TikTok Ads ad insights due to missing required column(s) "
             f"{sorted(missing_cols)}"
         )
-    
+
     # Parse numeric metrics
     for col in [
-        "impressions", 
-        "clicks", 
+        "impressions",
+        "clicks",
         "spend",
         "result",
         "engaged_view_15s",
@@ -77,28 +77,28 @@ def transform_ad_insights(
         "purchase",
         "messaging_total_conversation_tiktok_direct_message",
     ]:
-        
+
         if col in df.columns:
-            
+
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
     # Parse date dimension
     if "stat_time_day" in df.columns:
-        
+
         dt = pd.to_datetime(df["stat_time_day"], errors="coerce", utc=True)
-        
+
         df["date"] = dt.dt.floor("D")
-        
+
         df["year"] = dt.dt.year
-        
+
         df["month"] = dt.dt.strftime("%Y-%m")
 
     # Add columns here when they are confirmed unnecessary
     df = df.drop(
         columns=[
             "stat_time_day"
-            ],
-        errors="ignore"
+        ],
+        errors="ignore",
     )
 
     print(

@@ -8,7 +8,7 @@ import pandas as pd
 
 def extract_ad_metadata(
     access_token: str,
-    advertiser_id: str,    
+    advertiser_id: str,
     ad_ids: list[str],
 ) -> pd.DataFrame:
     """
@@ -33,8 +33,8 @@ def extract_ad_metadata(
     }
 
     timeout = (
-        30, 
-        600
+        30,
+        600,
     )
 
     ad_metadata_columns = [
@@ -431,7 +431,7 @@ def extract_ad_metadata(
                     "ad_format": ad.get("ad_format"),
                     "optimization_event": ad.get("optimization_event"),
                     "video_id": ad.get("video_id"),
-                }
+                },
             )
 
     df = pd.DataFrame(

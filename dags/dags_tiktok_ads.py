@@ -39,7 +39,7 @@ def dags_tiktok_ads(
     )
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        
+
         futures = [
             executor.submit(
                 fn,
@@ -53,7 +53,7 @@ def dags_tiktok_ads(
                 dags_ad_insights,
             ]
         ]
-        
+
         for future in futures:
-        
+
             future.result()

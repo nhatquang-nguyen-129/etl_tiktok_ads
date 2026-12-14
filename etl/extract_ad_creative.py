@@ -8,13 +8,13 @@ import pandas as pd
 
 def extract_ad_creative(
     access_token: str,
-    advertiser_id: str,   
+    advertiser_id: str,
 ) -> pd.DataFrame:
     """
     Extract TikTok Ads ad creative
     ---
     Principles:
-        1. No need input ad_ids 
+        1. No need input ad_ids
         2. No need to loop each ad_id
         3. Paginate video creative endpoint
         4. Append extracted JSON data to list[dict]
@@ -32,8 +32,8 @@ def extract_ad_creative(
     }
 
     timeout = (
-        30, 
-        600
+        30,
+        600,
     )
 
     video_url = "https://business-api.tiktok.com/open_api/v1.3/file/video/ad/search/"
@@ -196,7 +196,7 @@ def extract_ad_creative(
                     "video_cover_url": record.get("video_cover_url"),
                     "preview_url": record.get("preview_url"),
                     "create_time": record.get("create_time"),
-                }
+                },
             )
 
         page_info = data.get("data", {}).get("page_info", {})

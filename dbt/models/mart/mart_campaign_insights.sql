@@ -1,4 +1,4 @@
-{{ 
+{{
   config(
     alias = var('company') ~ '_table_tiktok_all_all_campaign_performance',
     partition_by = {
@@ -6,8 +6,8 @@
       "data_type": "date"
     },
     cluster_by = ["advertiser_id", "campaign_id"],
-    tags = ['mart', 'tiktok', 'campaign']    
-  ) 
+    tags = ['mart', 'tiktok', 'campaign']
+  )
 }}
 
 select
@@ -22,11 +22,11 @@ select
     campaign_id,
     campaign_name,
     campaign_status,
-    
+
     impressions,
     clicks,
     spend,
-    
+
     result,
     result_type,
     engaged_view_15s,

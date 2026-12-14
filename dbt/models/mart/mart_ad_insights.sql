@@ -1,4 +1,4 @@
-{{ 
+{{
   config(
     alias = var('company') ~ '_table_tiktok_all_all_ad_performance',
     partition_by = {
@@ -7,7 +7,7 @@
     },
     cluster_by = ["advertiser_id", "ad_id"],
     tags = ['mart', 'tiktok', 'ad']
-  ) 
+  )
 }}
 
 select

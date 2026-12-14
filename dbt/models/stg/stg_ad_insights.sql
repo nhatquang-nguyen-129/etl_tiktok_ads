@@ -1,8 +1,8 @@
-{{ 
+{{
   config(
     materialized = 'ephemeral',
     tags = ['stg', 'tiktok', 'ad']
-  ) 
+  )
 }}
 
 {% set company = var('company') %}

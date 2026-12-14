@@ -254,7 +254,7 @@ def extract_campaign_insights(
         row = {}
 
         row.update(record.get("dimensions", {}))
-        
+
         row.update(record.get("metrics", {}))
 
         row["advertiser_id"] = advertiser_id

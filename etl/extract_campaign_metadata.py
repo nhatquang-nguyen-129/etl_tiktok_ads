@@ -412,7 +412,7 @@ def extract_campaign_metadata(
                     "campaign_name": campaign.get("campaign_name"),
                     "operation_status": campaign.get("operation_status"),
                     "objective": campaign.get("objective"),
-                }
+                },
             )
 
     df = pd.DataFrame(

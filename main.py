@@ -5,7 +5,7 @@ ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 from datetime import (
-    datetime, 
+    datetime,
     timedelta
 )
 from zoneinfo import ZoneInfo
@@ -31,7 +31,7 @@ if not all([
     PROJECT,
     DEPARTMENT,
     ACCOUNT,
-    MODE
+    MODE,
 ]):
     raise EnvironmentError(
         "❌ [MAIN] Failed to execute TikTok Ads main entrypoint due to missing required environment variables."
@@ -63,46 +63,46 @@ def main():
 
     # Resolve input time range
     ICT = ZoneInfo("Asia/Ho_Chi_Minh")
-    
+
     today = datetime.now(ICT)
-    
+
     if MODE == "today":
-        
+
         start_date = end_date = today.strftime("%Y-%m-%d")
 
     elif MODE == "last3days":
-        
+
         start_date = (today - timedelta(days=3)).strftime("%Y-%m-%d")
-        
+
         end_date = (today - timedelta(days=1)).strftime("%Y-%m-%d")
 
     elif MODE == "last7days":
-        
+
         start_date = (today - timedelta(days=7)).strftime("%Y-%m-%d")
-        
+
         end_date = (today - timedelta(days=1)).strftime("%Y-%m-%d")
 
     elif MODE == "thismonth":
-        
+
         start_date = today.replace(day=1).strftime("%Y-%m-%d")
-        
+
         end_date = today.strftime("%Y-%m-%d")
 
     elif MODE == "lastmonth":
-        
+
         last_month_end = today.replace(day=1) - timedelta(days=1)
-        
+
         start_date = last_month_end.replace(day=1).strftime("%Y-%m-%d")
-        
+
         end_date = last_month_end.strftime("%Y-%m-%d")
 
     else:
-        
+
         raise ValueError(
             "⚠️ [MAIN] Failed to trigger TikTok Ads main entrypoint due to unsupported mode "
             f"{MODE}."
         )
-    
+
     print(
         "✅ [MAIN] Successfully resolved "
         f"{MODE} mode to date range from "
@@ -112,7 +112,7 @@ def main():
 
     # Initialize Google Secret Manager
     try:
-        
+
         print(
             "🔍 [MAIN] Initialize Google Secret Manager client..."
         )
@@ -126,25 +126,25 @@ def main():
         print(
             "✅ [MAIN] Successfully initialized Google Secret Manager client."
         )
-    
+
     except Exception as e:
-        
+
         raise RuntimeError(
             "❌ [MAIN] Failed to initialize Google Secret Manager client due to."
             f"{e}."
         )
-        
+
     # Resolve advertiser_id from Google Secret Manager
     try:
-        
+
         secret_account_id = (
             f"{COMPANY}_secret_{DEPARTMENT}_tiktok_account_id_{ACCOUNT}"
         )
-        
+
         secret_account_name = (
             f"projects/{PROJECT}/secrets/{secret_account_id}/versions/latest"
         )
-        
+
         print(
             "🔍 [MAIN] Retrieving TikTok Ads secret_account_id "
             f"{secret_account_name} from Google Secret Manager..."
@@ -154,16 +154,16 @@ def main():
             name=secret_account_name,
             timeout=10.0,
         )
-        
+
         advertiser_id = secret_account_response.payload.data.decode("utf-8")
-        
+
         print(
             "✅ [MAIN] Successfully retrieved TikTok Ads advertiser_id "
             f"{advertiser_id} from Google Secret Manager."
         )
-    
+
     except Exception as e:
-        
+
         raise RuntimeError(
             "❌ [MAIN] Failed to retrieve TikTok Ads account_id from Google Secret Manager due to "
             f"{e}."
@@ -171,15 +171,15 @@ def main():
 
     # Resolve access_token from Google Secret Manager
     try:
-        
+
         secret_token_id = (
             f"{COMPANY}_secret_all_tiktok_token_access_user"
         )
-        
+
         secret_token_name = (
             f"projects/{PROJECT}/secrets/{secret_token_id}/versions/latest"
         )
-        
+
         print(
             "🔍 [MAIN] Retrieving TikTok Ads access token with secret_token_name "
             f"{secret_token_name} from Google Secret Manager..."
@@ -188,26 +188,26 @@ def main():
         secret_token_response = google_secret_client.access_secret_version(
             name=secret_token_name
         )
-        
+
         access_token = secret_token_response.payload.data.decode("utf-8")
-        
+
         print(
             "✅ [MAIN] Successfully retrieved TikTok Ads access token from Google Secret Manager."
-        ) 
+        )
 
     except Exception as e:
-        
+
         raise RuntimeError(
             "❌ [MAIN] Failed to retrieve TikTok Ads access token from Google Secret Manager due to "
             f"{e}."
-        )        
+        )
 
     # Execute DAGS
     dags_tiktok_ads(
         access_token=access_token,
         advertiser_id=advertiser_id,
         start_date=start_date,
-        end_date=end_date
+        end_date=end_date,
     )
 
     # Entrypoint
