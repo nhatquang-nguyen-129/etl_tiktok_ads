@@ -197,75 +197,61 @@ def dags_campaign_insights(
 
         return
 
-    remaining_campaign_ids = set(total_campaign_ids)
+    remaining_campaign_ids = list(total_campaign_ids)
 
     dfs_campaign_metadata = []
 
     for attempt in range(1, DAGS_CAMPAIGN_ATTEMPTS + 1):
 
         # Extract
-        try:
+        print(
+            "🔄 [DAGS] Trigger to extract TikTok Ads campaign metadata for "
+            f"{len(remaining_campaign_ids)} campaign_id(s) with "
+            f"{attempt}/{DAGS_CAMPAIGN_ATTEMPTS} attempt(s)..."
+        )
+
+        df_campaign_metadata = extract_campaign_metadata(
+            access_token=access_token,
+            advertiser_id=advertiser_id,
+            campaign_ids=remaining_campaign_ids,
+        )
+
+        if not df_campaign_metadata.empty:
+
+            dfs_campaign_metadata.append(df_campaign_metadata)
+
+        failed_campaign_ids = df_campaign_metadata.attrs.get("failed_campaign_ids", [])
+
+        if not dfs_campaign_metadata and (not failed_campaign_ids or attempt == DAGS_CAMPAIGN_ATTEMPTS):
+
+            raise RuntimeError(
+                "❌ [DAGS] Failed to trigger TikTok Ads campaign metadata extraction for advertiser_id "
+                f"{advertiser_id} with "
+                f"{len(total_campaign_ids)} campaign_id(s) due to no row extracted then DAG execution will be suspended."
+            )
+
+        if not failed_campaign_ids:
+
+            break
+
+        if attempt == DAGS_CAMPAIGN_ATTEMPTS:
 
             print(
-                "🔄 [DAGS] Trigger to extract TikTok Ads campaign metadata for "
-                f"{len(remaining_campaign_ids)} campaign_id(s) with "
-                f"{attempt}/{DAGS_CAMPAIGN_ATTEMPTS} attempt(s)..."
+                "⚠️ [DAGS] Failed to trigger TikTok Ads campaign metadata extraction for "
+                f"{len(failed_campaign_ids)} campaign_id(s) due to exceeded attempt limit then remaining campaign_id(s) will be skipped."
             )
 
-            df_campaign_metadata = extract_campaign_metadata(
-                access_token=access_token,
-                advertiser_id=advertiser_id,
-                campaign_ids=list(remaining_campaign_ids),
-            )
+            break
 
-            if not df_campaign_metadata.empty:
-                
-                dfs_campaign_metadata.append(df_campaign_metadata)
-
-            success_campaign_ids = set(df_campaign_metadata["campaign_id"].dropna().unique())
-
-            failed_campaign_ids = remaining_campaign_ids - success_campaign_ids
-
-            if not failed_campaign_ids:
-
-                break
-
-            print(
-                "⚠️ [DAGS] Partially triggered TikTok Ads campaign metadata extraction for "
-                f"{len(success_campaign_ids)}/{len(remaining_campaign_ids)} campaign_id(s) with "
-                f"{attempt}/{DAGS_CAMPAIGN_ATTEMPTS} attempts."
-            )
-
-            remaining_campaign_ids = failed_campaign_ids
-
-        except Exception as e:
-
-            retryable = getattr(e, "retryable", False)
-
-            print(
-                "⚠️ [DAGS] Failed to trigger TikTok Ads campaign metadata extraction with "
-                f"{attempt}/{DAGS_CAMPAIGN_ATTEMPTS} attempts due to "
-                f"{e}."
-            )
-
-            if not retryable:
-
-                raise RuntimeError(
-                    "❌ [DAGS] Failed to trigger TikTok Ads campaign metadata extraction due to non-retryable error then DAG execution will be suspended."
-                ) from e
-
-            if attempt == DAGS_CAMPAIGN_ATTEMPTS:
-
-                raise RuntimeError(
-                    "❌ [DAGS] Failed to trigger TikTok Ads campaign metadata extraction due to exceeded attempt limit then DAG execution will be suspended."
-                ) from e
+        remaining_campaign_ids = failed_campaign_ids
 
         wait_to_retry = 60 + (attempt - 1) * 30
 
         print(
             "🔄 [DAGS] Waiting "
-            f"{wait_to_retry} second(s) before retrying TikTok Ads campaign metadata extraction "
-            f"{attempt}/{DAGS_CAMPAIGN_ATTEMPTS} attempts..."
+            f"{wait_to_retry} second(s) before retrying TikTok Ads campaign metadata extraction for "
+            f"{len(remaining_campaign_ids)} campaign_id(s) with "
+            f"{attempt}/{DAGS_CAMPAIGN_ATTEMPTS} attempt(s)..."
         )
 
         time.sleep(wait_to_retry)

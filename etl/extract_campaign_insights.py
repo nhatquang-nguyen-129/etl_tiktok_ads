@@ -84,7 +84,7 @@ def extract_campaign_insights(
     while True:
 
         try:
-            
+
             resp = requests.get(
                 campaign_insights_url,
                 headers=headers,
@@ -93,99 +93,36 @@ def extract_campaign_insights(
             )
 
             resp.raise_for_status()
-            
+
             data = resp.json()
 
-            if data.get("code") != 0:
+        # Retryable request error
+        except (
+            requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError,
+            requests.exceptions.ChunkedEncodingError,
+            requests.exceptions.JSONDecodeError,
+        ) as e:
 
-                code = data.get("code")
-            
-                message = data.get("message")
-
-        # Expired token
-                if code in {
-                    40100,
-                    40101,
-                }:
-                    
-                    error = RuntimeError(
-                        "❌ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
-                        f"{advertiser_id} due to expired or invalid access token."
-                    )
-                    
-                    error.retryable = False
-                    
-                    raise error
-
-        # Retryable API error
-                if code in {
-                    40102,
-                    50000,
-                    50001,
-                }:
-                    
-                    error = RuntimeError(
-                        "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
-                        f"{advertiser_id} from "
-                        f"{start_date} to "
-                        f"{end_date} due to API error "
-                        f"{message} with error code "
-                        f"{code} then this request is eligible to retry."
-                    )
-                    
-                    error.retryable = True
-                    
-                    raise error
-
-        # Non-retryable API error
-                error = RuntimeError(
-                    "❌ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
-                    f"{advertiser_id} from "
-                    f"{start_date} to "
-                    f"{end_date} due to API error "
-                    f"{message} with error code "
-                    f"{code} then this request is not eligible to retry."
-                )
-                
-                error.retryable = False
-                
-                raise error
-
-        # Retryable request timeout error
-        except requests.exceptions.Timeout as e:
-            
             error = RuntimeError(
                 "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
                 f"{advertiser_id} from "
                 f"{start_date} to "
-                f"{end_date} due to request timeout error then this request is eligible to retry."
+                f"{end_date} due to request error "
+                f"{type(e).__name__} then this request is eligible to retry."
             )
-            
-            error.retryable = True
-            
-            raise error from e
 
-        # Retryable request connection error
-        except requests.exceptions.ConnectionError as e:
-            
-            error = RuntimeError(
-                "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
-                f"{advertiser_id} from "
-                f"{start_date} to "
-                f"{end_date} due to request connection error then this request is eligible to retry."
-            )
-            
             error.retryable = True
-            
+
             raise error from e
 
         except requests.exceptions.HTTPError as e:
-            
-            status = e.response.status_code if e.response else None
 
-        # Retryable HTTP error
-            if status and status >= 500:
-            
+            status = e.response.status_code if e.response is not None else None
+
+        # Retryable HTTP request error
+            if status is not None and (status >= 500 or status == 429):
+
                 error = RuntimeError(
                     "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
                     f"{advertiser_id} from "
@@ -193,12 +130,12 @@ def extract_campaign_insights(
                     f"{end_date} due to HTTP error "
                     f"{status} then this request is eligible to retry."
                 )
-            
+
                 error.retryable = True
-            
+
                 raise error from e
 
-        # Non-retryable HTTP error
+        # Non-retryable HTTP request error
             error = RuntimeError(
                 "❌ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
                 f"{advertiser_id} from "
@@ -206,14 +143,14 @@ def extract_campaign_insights(
                 f"{end_date} due to HTTP error "
                 f"{status} then this request is not eligible to retry."
             )
-            
+
             error.retryable = False
-            
+
             raise error from e
 
         # Unknown non-retryable error
         except Exception as e:
-            
+
             error = RuntimeError(
                 "❌ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
                 f"{advertiser_id} from "
@@ -221,10 +158,65 @@ def extract_campaign_insights(
                 f"{end_date} due to "
                 f"{e}."
             )
-            
+
             error.retryable = False
-            
+
             raise error from e
+
+        code = data.get("code")
+
+        message = data.get("message")
+
+        if code != 0:
+
+        # Expired token
+            if code in {
+                40100,
+                40101,
+            }:
+
+                error = RuntimeError(
+                    "❌ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
+                    f"{advertiser_id} due to expired or invalid access token."
+                )
+
+                error.retryable = False
+
+                raise error
+
+        # Retryable API error
+            if code in {
+                40102,
+                50000,
+                50001,
+            }:
+
+                error = RuntimeError(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
+                    f"{advertiser_id} from "
+                    f"{start_date} to "
+                    f"{end_date} due to API error "
+                    f"{message} with error code "
+                    f"{code} then this request is eligible to retry."
+                )
+
+                error.retryable = True
+
+                raise error
+
+        # Non-retryable API error
+            error = RuntimeError(
+                "❌ [EXTRACT] Failed to extract TikTok Ads campaign insights for advertiser_id "
+                f"{advertiser_id} from "
+                f"{start_date} to "
+                f"{end_date} due to API error "
+                f"{message} with error code "
+                f"{code} then this request is not eligible to retry."
+            )
+
+            error.retryable = False
+
+            raise error
 
         block = data.get("data") or {}
         

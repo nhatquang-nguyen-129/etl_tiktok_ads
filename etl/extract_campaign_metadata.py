@@ -37,9 +37,14 @@ def extract_campaign_metadata(
         600,
     )
 
-    rows: list[dict] = []
-
-    campaign_id_has_retryable_error = False
+    campaign_metadata_columns = [
+        "advertiser_id",
+        "advertiser_name",
+        "campaign_id",
+        "campaign_name",
+        "operation_status",
+        "objective",
+    ]
 
     if not campaign_ids:
 
@@ -48,7 +53,13 @@ def extract_campaign_metadata(
             f"{advertiser_id} then extraction will be suspended."
         )
 
-        return pd.DataFrame()
+        df = pd.DataFrame(columns=campaign_metadata_columns)
+
+        df.attrs["failed_campaign_ids"] = []
+
+        df.attrs["retryable"] = False
+
+        return df
 
     # Make TikTok Ads API call for advertiser_name
     advertiser_url = "https://business-api.tiktok.com/open_api/v1.3/advertiser/info/"
@@ -70,84 +81,51 @@ def extract_campaign_metadata(
         )
 
         resp.raise_for_status()
-        
+
         data = resp.json()
 
-        if data.get("code") != 0:
-
-            code = data.get("code")
-        
-            message = data.get("message")
-
-        # Expired token
-            if code in {
-                40100, 
-                40101
-            }:
-        
-                error = RuntimeError(
-                    "❌ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
-                    f"{advertiser_id} due to expired or invalid access token."
-                )
-        
-                error.retryable = False
-        
-                raise error
-
-        # Retryable API error
-            if code in {
-                40102, 
-                50000, 
-                50001
-            }:
-        
-                error = RuntimeError(
-                    "⚠️ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
-                    f"{advertiser_id} due to API error "
-                    f"{message} with error code "
-                    f"{code} then this request is eligible to retry."
-                )
-        
-                error.retryable = True
-        
-                raise error
-
-        # Non-retryable API error
-            error = RuntimeError(
-                "❌ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
-                f"{advertiser_id} due to API error "
-                f"{message} with error code "
-                f"{code} then this request is not eligible to retry."
-            )
-        
-            error.retryable = False
-        
-            raise error
-
-        advertiser_name = data["data"]["list"][0].get("name")
+        # Retryable request error
+    except (
+        requests.exceptions.Timeout,
+        requests.exceptions.ConnectionError,
+        requests.exceptions.ChunkedEncodingError,
+        requests.exceptions.JSONDecodeError,
+    ) as e:
 
         print(
-            "✅ [EXTRACT] Successfully extracted TikTok Ads advertiser_name "
-            f"{advertiser_name} for advertiser_id "
-            f"{advertiser_id}."
+            "⚠️ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
+            f"{advertiser_id} due to request error "
+            f"{type(e).__name__} then this request is eligible to retry."
         )
 
-    except requests.HTTPError as e:
+        df = pd.DataFrame(columns=campaign_metadata_columns)
 
-        status = e.response.status_code if e.response else None
+        df.attrs["failed_campaign_ids"] = list(campaign_ids)
+
+        df.attrs["retryable"] = True
+
+        return df
+
+    except requests.exceptions.HTTPError as e:
+
+        status = e.response.status_code if e.response is not None else None
 
         # Retryable HTTP request error
-        if status and status >= 500:
-        
-            error = RuntimeError(
+        if status is not None and (status >= 500 or status == 429):
+
+            print(
                 "⚠️ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
                 f"{advertiser_id} due to HTTP error "
                 f"{status} then this request is eligible to retry."
             )
-        
-            error.retryable = True
-        
-            raise error from e
+
+            df = pd.DataFrame(columns=campaign_metadata_columns)
+
+            df.attrs["failed_campaign_ids"] = list(campaign_ids)
+
+            df.attrs["retryable"] = True
+
+            return df
 
         # Non-retryable HTTP request error
         error = RuntimeError(
@@ -155,9 +133,9 @@ def extract_campaign_metadata(
             f"{advertiser_id} due to HTTP error "
             f"{status} then this request is not eligible to retry."
         )
-        
+
         error.retryable = False
-        
+
         raise error from e
 
         # Unknown non-retryable error
@@ -168,12 +146,77 @@ def extract_campaign_metadata(
             f"{advertiser_id} due to "
             f"{e}."
         )
-        
+
         error.retryable = False
-        
+
         raise error from e
 
+    code = data.get("code")
+
+    message = data.get("message")
+
+    if code != 0:
+
+        # Expired token
+        if code in {
+            40100,
+            40101,
+        }:
+
+            error = RuntimeError(
+                "❌ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
+                f"{advertiser_id} due to expired or invalid access token."
+            )
+
+            error.retryable = False
+
+            raise error
+
+        # Retryable API error
+        if code in {
+            40102,
+            50000,
+            50001,
+        }:
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
+                f"{advertiser_id} due to API error "
+                f"{message} with error code "
+                f"{code} then this request is eligible to retry."
+            )
+
+            df = pd.DataFrame(columns=campaign_metadata_columns)
+
+            df.attrs["failed_campaign_ids"] = list(campaign_ids)
+
+            df.attrs["retryable"] = True
+
+            return df
+
+        # Non-retryable API error
+        error = RuntimeError(
+            "❌ [EXTRACT] Failed to extract TikTok Ads advertiser_name for advertiser_id "
+            f"{advertiser_id} due to API error "
+            f"{message} with error code "
+            f"{code} then this request is not eligible to retry."
+        )
+
+        error.retryable = False
+
+        raise error
+
+    advertiser_name = data["data"]["list"][0].get("name")
+
+    print(
+        "✅ [EXTRACT] Successfully extracted TikTok Ads advertiser_name "
+        f"{advertiser_name} for advertiser_id "
+        f"{advertiser_id}."
+    )
+
     # Make TikTok Ads API call for campaign metadata
+    EXTRACT_FAILED_LIMIT = 3
+
     campaign_metadata_url = "https://business-api.tiktok.com/open_api/v1.3/campaign/get/"
 
     fields = [
@@ -184,6 +227,10 @@ def extract_campaign_metadata(
         "operation_status",
         "objective",
     ]
+
+    rows: list[dict] = []
+
+    failed_campaign_ids: list[str] = []
 
     print(
         "🔍 [EXTRACT] Extracting TikTok Ads campaign metadata for advertiser_id "
@@ -212,84 +259,41 @@ def extract_campaign_metadata(
 
             data = resp.json()
 
-            if data.get("code") != 0:
+        # Retryable request error
+        except (
+            requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError,
+            requests.exceptions.ChunkedEncodingError,
+            requests.exceptions.JSONDecodeError,
+        ) as e:
 
-                code = data.get("code")
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
+                f"{campaign_id} due to request error "
+                f"{type(e).__name__} then this request is eligible to retry."
+            )
 
-                message = data.get("message")
+            failed_campaign_ids.append(campaign_id)
 
-        # Expired token
-                if code in {
-                    40100, 
-                    40101
-                }:
+            if len(failed_campaign_ids) >= EXTRACT_FAILED_LIMIT:
 
-                    error = RuntimeError(
-                        "❌ [EXTRACT] Failed to extract TikTok Ads campaign metadata for advertiser_id "
-                        f"{advertiser_id} due to expired or invalid access token."
-                    )
-
-                    error.retryable = False
-
-                    raise error
-
-        # Retryable API error
-                if code in {
-                    40102,
-                    50000,
-                    50001
-                }:
-
-                    campaign_id_has_retryable_error = True
-
-                    print(
-                        "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
-                        f"{campaign_id} due to API error "
-                        f"{message} with error code "
-                        f"{code} then this request is eligible to retry."
-                    )
-
-                    continue
-
-        # Non-retryable API error
-                error = RuntimeError(
-                    "❌ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
-                    f"{campaign_id} due to API error "
-                    f"{message} with error code "
-                    f"{code} then this request is not eligible to retry."
-                )
-                
-                error.retryable = False
-                
-                raise error
-
-            block = data.get("data") or {}
-            
-            batch = block.get("list", [])
-
-            if batch:
-
-                campaign = batch[0]
-
-                rows.append(
-                    {
-                        "advertiser_id": advertiser_id,
-                        "advertiser_name": advertiser_name,
-                        "campaign_id": campaign.get("campaign_id"),
-                        "campaign_name": campaign.get("campaign_name"),
-                        "operation_status": campaign.get("operation_status"),
-                        "objective": campaign.get("objective"),
-                    }
+                print(
+                    "⚠️ [EXTRACT] Deferring "
+                    f"{len(campaign_ids) - campaign_ids.index(campaign_id) - 1} remaining campaign_id(s) of TikTok Ads campaign metadata to next attempt..."
                 )
 
-        except requests.HTTPError as e:
+                failed_campaign_ids = campaign_ids[campaign_ids.index(campaign_id) + 1:] + failed_campaign_ids
 
-            status = e.response.status_code if e.response else None
+                break
 
-        # Retryable HTTP request error 
-            if status and status >= 500:
+            continue
 
-                campaign_id_has_retryable_error = True
+        except requests.exceptions.HTTPError as e:
+
+            status = e.response.status_code if e.response is not None else None
+
+        # Retryable HTTP request error
+            if status is not None and (status >= 500 or status == 429):
 
                 print(
                     "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
@@ -297,40 +301,136 @@ def extract_campaign_metadata(
                     f"{status} then this request is eligible to retry."
                 )
 
+                failed_campaign_ids.append(campaign_id)
+
+                if status == 429 or len(failed_campaign_ids) >= EXTRACT_FAILED_LIMIT:
+
+                    print(
+                        "⚠️ [EXTRACT] Deferring "
+                        f"{len(campaign_ids) - campaign_ids.index(campaign_id) - 1} remaining campaign_id(s) of TikTok Ads campaign metadata to next attempt..."
+                    )
+
+                    failed_campaign_ids = campaign_ids[campaign_ids.index(campaign_id) + 1:] + failed_campaign_ids
+
+                    break
+
                 continue
 
         # Non-retryable HTTP request error
-            error = RuntimeError(
-                "❌ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
                 f"{campaign_id} due to HTTP error "
-                f"{status} then this request is not eligible to retry."
+                f"{status} then this campaign_id will be skipped."
             )
-            
-            error.retryable = False
-            
-            raise error from e
 
-        # Unknown non-retryable error        
+            continue
+
+        # Unknown non-retryable error
         except Exception as e:
-        
-            error = RuntimeError(
-                "❌ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
                 f"{campaign_id} due to "
-                f"{e}."
+                f"{type(e).__name__} then this campaign_id will be skipped."
             )
-            
-            error.retryable = False
-            
-            raise error from e
 
-    df = pd.DataFrame(rows)
+            continue
 
-    if campaign_id_has_retryable_error:
+        code = data.get("code")
+
+        message = data.get("message")
+
+        if code != 0:
+
+        # Expired token
+            if code in {
+                40100,
+                40101,
+            }:
+
+                error = RuntimeError(
+                    "❌ [EXTRACT] Failed to extract TikTok Ads campaign metadata for advertiser_id "
+                    f"{advertiser_id} due to expired or invalid access token."
+                )
+
+                error.retryable = False
+
+                raise error
+
+        # Retryable API error
+            if code in {
+                40102,
+                50000,
+                50001,
+            }:
+
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
+                    f"{campaign_id} due to API error "
+                    f"{message} with error code "
+                    f"{code} then this request is eligible to retry."
+                )
+
+                failed_campaign_ids.append(campaign_id)
+
+                if len(failed_campaign_ids) >= EXTRACT_FAILED_LIMIT:
+
+                    print(
+                        "⚠️ [EXTRACT] Deferring "
+                        f"{len(campaign_ids) - campaign_ids.index(campaign_id) - 1} remaining campaign_id(s) of TikTok Ads campaign metadata to next attempt..."
+                    )
+
+                    failed_campaign_ids = campaign_ids[campaign_ids.index(campaign_id) + 1:] + failed_campaign_ids
+
+                    break
+
+                continue
+
+        # Non-retryable API error
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads campaign metadata for campaign_id "
+                f"{campaign_id} due to API error "
+                f"{message} with error code "
+                f"{code} then this campaign_id will be skipped."
+            )
+
+            continue
+
+        block = data.get("data") or {}
+
+        batch = block.get("list", [])
+
+        if batch:
+
+            campaign = batch[0]
+
+            rows.append(
+                {
+                    "advertiser_id": advertiser_id,
+                    "advertiser_name": advertiser_name,
+                    "campaign_id": campaign.get("campaign_id"),
+                    "campaign_name": campaign.get("campaign_name"),
+                    "operation_status": campaign.get("operation_status"),
+                    "objective": campaign.get("objective"),
+                }
+            )
+
+    df = pd.DataFrame(
+        rows,
+        columns=campaign_metadata_columns,
+    )
+
+    df.attrs["failed_campaign_ids"] = failed_campaign_ids
+
+    df.attrs["retryable"] = bool(failed_campaign_ids)
+
+    if failed_campaign_ids:
 
         print(
             "⚠️ [EXTRACT] Partially extracted TikTok Ads campaign metadata with "
             f"{len(df)}/{len(campaign_ids)} row(s) for advertiser_id "
-            f"{advertiser_id}."
+            f"{advertiser_id} and "
+            f"{len(failed_campaign_ids)} campaign_id(s) eligible to retry."
         )
 
     else:
