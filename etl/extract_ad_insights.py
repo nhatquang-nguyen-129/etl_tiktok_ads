@@ -219,13 +219,30 @@ def extract_ad_insights(
             raise error
 
         block = data.get("data") or {}
-        
-        batch = block.get("list", [])
+
+        batch = block.get("list") or []
 
         records.extend(batch)
 
-        if len(batch) < payload["page_size"]:
-        
+        page_info = block.get("page_info") or {}
+
+        total_page = page_info.get("total_page")
+
+        # Stop pagination on empty page
+        if not batch:
+
+            break
+
+        # Stop pagination by total_page from page_info
+        if total_page is not None:
+
+            if payload["page"] >= int(total_page):
+
+                break
+
+        # Stop pagination by page_size when page_info is missing
+        elif len(batch) < payload["page_size"]:
+
             break
 
         payload["page"] += 1
