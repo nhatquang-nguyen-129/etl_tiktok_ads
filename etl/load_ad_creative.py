@@ -16,11 +16,11 @@ def load_ad_creative(
     Load TikTok Ads ad creative
     ---
     Principles:
-        1. No need input ad_ids
-        2. Validate output direction for Google BigQuery
-        3. Set primary key(s) to advertiser_id and ad_id
-        4. Use UPSERT mode with temporary table for deduplication
-        5. Make InternalGoogleBigqueryLoader API call
+        1. Skip empty input DataFrame
+        2. Set advertiser_id and video_id as key(s)
+        3. Set cluster without partition
+        4. Initialize Google BigQuery loader
+        5. Upsert DataFrame into table
     ---
     Returns:
         None
@@ -35,7 +35,7 @@ def load_ad_creative(
         return
 
     print(
-        "🔄 [LOADER] Triggering to load TikTok Ads ad creative with "
+        "🔄 [LOADER] Trigger to load TikTok Ads ad creative with "
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
     )

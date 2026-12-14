@@ -15,14 +15,14 @@ def extract_ad_metadata(
     Extract TikTok Ads ad metadata
     ---
     Principles:
-        1. Validate input ad_ids
-        2. Make API call for v1.3/advertiser/info
-        3. Make API call for v1.3/ad/get
-        4. Append extracted JSON data to list[dict]
-        5. Enforce List[dict] to DataFrame
+        1. Request advertiser name once
+        2. Request metadata per ad_id
+        3. Skip permanently failed ad_ids
+        4. Defer transiently failed ad_ids
+        5. Return rows with failed ad_ids
     ---
     Returns:
-        DataFrame:
+        1. pandas.DataFrame:
             Flattened ad metadata records
     """
 

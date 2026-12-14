@@ -15,14 +15,14 @@ def extract_campaign_metadata(
     Extract TikTok Ads campaign metadata
     ---
     Principles:
-        1. Validate input campaign_ids
-        2. Make API call for v1.3/advertiser/info
-        3. Make API call for v1.3/campaign/get
-        4. Append extracted JSON data to list[dict]
-        5. Enforce List[dict] to DataFrame
+        1. Request advertiser name once
+        2. Request metadata per campaign_id
+        3. Skip permanently failed campaign_ids
+        4. Defer transiently failed campaign_ids
+        5. Return rows with failed campaign_ids
     ---
     Returns:
-        DataFrame:
+        1. pandas.DataFrame:
             Flattened campaign metadata records
     """
 

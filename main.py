@@ -37,23 +37,23 @@ if not all([
         "❌ [MAIN] Failed to execute TikTok Ads main entrypoint due to missing required environment variables."
     )
 
-def main():
+def main() -> None:
     """
     Main TikTok Ads entrypoint
     ---
     Principles:
-        1. Resolve execution time window from MODE
-        2. Read & validate OS environment variables
-        3. Load secrets from GCP Secret Manager
-        4. Resolve advertiser_id and access_token
-        5. Dispatch execution to DAG orchestrator
+        1. Resolve date range from MODE
+        2. Validate environment variables
+        3. Initialize Google Secret Manager client
+        4. Read advertiser_id and access_token
+        5. Execute TikTok Ads DAG
     ---
     Returns:
         None
     """
 
     print(
-        "🔄 [MAIN] Triggering to update TikTok Ads for "
+        "🔄 [MAIN] Trigger to update TikTok Ads for "
         f"{ACCOUNT} account of "
         f"{DEPARTMENT} department in "
         f"{COMPANY} company with "
@@ -99,7 +99,7 @@ def main():
     else:
 
         raise ValueError(
-            "⚠️ [MAIN] Failed to trigger TikTok Ads main entrypoint due to unsupported mode "
+            "❌ [MAIN] Failed to trigger TikTok Ads main entrypoint due to unsupported mode "
             f"{MODE}."
         )
 
@@ -114,7 +114,7 @@ def main():
     try:
 
         print(
-            "🔍 [MAIN] Initialize Google Secret Manager client..."
+            "🔍 [MAIN] Initializing Google Secret Manager client..."
         )
 
         google_secret_client = secretmanager.SecretManagerServiceClient(

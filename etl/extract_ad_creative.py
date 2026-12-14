@@ -14,14 +14,14 @@ def extract_ad_creative(
     Extract TikTok Ads ad creative
     ---
     Principles:
-        1. No need input ad_ids
-        2. No need to loop each ad_id
-        3. Paginate video creative endpoint
-        4. Append extracted JSON data to list[dict]
-        5. Enforce List[dict] to DataFrame
+        1. Request advertiser video library
+        2. Flag retryable API errors
+        3. Paginate until total_page reached
+        4. Keep video cover and preview
+        5. Return video records as DataFrame
     ---
     Returns:
-        DataFrame:
+        1. pandas.DataFrame:
             Flattened ad creative records
     """
 

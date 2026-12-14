@@ -15,19 +15,19 @@ def dags_tiktok_ads(
     start_date: str,
     end_date: str,
     max_workers: int = 2,
-):
+) -> None:
     """
     DAG Orchestration for TikTok Ads
     ---
     Principles:
-        1. Initialize parallel execution with worker pool
-        2. Submit campaign-level and ad-level tasks concurrently
-        3. Monitor task completion using asynchronous future handling
-        4. Capture execution status and surface task-level failures
-        5. Finalize DAG execution with total runtime reporting
+        1. Initialize thread pool executor
+        2. Submit campaign insights DAG
+        3. Submit ad insights DAG
+        4. Wait for every DAG result
+        5. Raise first DAG failure
     ---
     Returns:
-        1. None:
+        None
     """
 
     print(

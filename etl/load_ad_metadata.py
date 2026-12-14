@@ -16,11 +16,11 @@ def load_ad_metadata(
     Load TikTok Ads ad metadata
     ---
     Principles:
-        1. Validate input DataFrame
-        2. Validate output direction for Google BigQuery
-        3. Set primary key(s) to advertiser_id and ad_id
-        4. Use UPSERT mode with temporary table for deduplication
-        5. Make InternalGoogleBigqueryLoader API call
+        1. Skip empty input DataFrame
+        2. Set advertiser_id and ad_id as key(s)
+        3. Set cluster without partition
+        4. Initialize Google BigQuery loader
+        5. Upsert DataFrame into table
     ---
     Returns:
         None
@@ -35,7 +35,7 @@ def load_ad_metadata(
         return
 
     print(
-        "🔄 [LOADER] Triggering to load TikTok Ads ad metadata with "
+        "🔄 [LOADER] Trigger to load TikTok Ads ad metadata with "
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
     )

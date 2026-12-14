@@ -36,19 +36,19 @@ def dags_ad_insights(
     advertiser_id: str,
     start_date: str,
     end_date: str,
-):
+) -> None:
     """
     DAG Orchestration for TikTok Ads ad insights
     ---
     Principles:
-        1. Trigger TikTok Ads ad insights extraction
-        2. Transform TikTok Ads ad insights into validated schema
-        3. Load transformed TikTok Ads ad insights records into Google BigQuery
-        4. Set TikTok Ads API cooldown between each day
-        5. Execute dbt models for materialization
+        1. Process ad insights by day
+        2. Process ad metadata for ad_ids
+        3. Process advertiser video creatives
+        4. Process campaign metadata for campaign_ids
+        5. Build ad mart with dbt
     ---
     Returns:
-        1. None:
+        None
     """
 
     print(
@@ -145,34 +145,37 @@ def dags_ad_insights(
 
                 retryable = getattr(e, "retryable", False)
 
-                print(
-                    "⚠️ [DAGS] Failed to trigger TikTok Ads ad insights extraction with "
-                    f"{dags_split_date} for "
-                    f"{attempt}/{DAGS_INSIGHTS_ATTEMPTS} attempts due to retryable error "
-                    f"{e}."
-                )
-
                 if not retryable:
 
                     raise RuntimeError(
-                        "❌ [DAGS] Failed to trigger TikTok Ads ad insights extraction for "
+                        "❌ [DAGS] Failed to process TikTok Ads ad insights from advertiser_id "
+                        f"{advertiser_id} for "
                         f"{dags_split_date} due to non-retryable error then DAG execution will be suspended."
                     ) from e
 
                 if attempt == DAGS_INSIGHTS_ATTEMPTS:
 
                     raise RuntimeError(
-                        "❌ [DAGS] Failed to trigger TikTok Ads ad insights extraction with "
-                        f"{dags_split_date} for "
-                        f"{attempt}/{DAGS_INSIGHTS_ATTEMPTS} attempts due to exceeded attempt limit then DAG execution will be suspended."
+                        "❌ [DAGS] Failed to process TikTok Ads ad insights from advertiser_id "
+                        f"{advertiser_id} for "
+                        f"{dags_split_date} with "
+                        f"{attempt}/{DAGS_INSIGHTS_ATTEMPTS} attempt(s) due to exceeded attempt limit then DAG execution will be suspended."
                     ) from e
+
+                print(
+                    "⚠️ [DAGS] Failed to process TikTok Ads ad insights from advertiser_id "
+                    f"{advertiser_id} for "
+                    f"{dags_split_date} with "
+                    f"{attempt}/{DAGS_INSIGHTS_ATTEMPTS} attempt(s) due to "
+                    f"{e}."
+                )
 
                 wait_to_retry = 60 + (attempt - 1) * 30
 
                 print(
                     "🔄 [DAGS] Waiting "
-                    f"{wait_to_retry} second(s) before retrying TikTok Ads ad insights extraction "
-                    f"{attempt}/{DAGS_INSIGHTS_ATTEMPTS} attempts..."
+                    f"{wait_to_retry} second(s) before retrying TikTok Ads ad insights processing with "
+                    f"{attempt}/{DAGS_INSIGHTS_ATTEMPTS} attempt(s)..."
                 )
 
                 time.sleep(wait_to_retry)
@@ -273,7 +276,7 @@ def dags_ad_insights(
 
         # Transform
     print(
-        "🔄 [DAGS] Trigger to transform TikTok Ads campaign metadata for "
+        "🔄 [DAGS] Trigger to transform TikTok Ads ad metadata for "
         f"{len(df_ad_metadatas)} row(s)..."
     )
 

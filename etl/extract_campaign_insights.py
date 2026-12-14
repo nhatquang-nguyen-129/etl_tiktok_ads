@@ -16,14 +16,14 @@ def extract_campaign_insights(
     Extract TikTok Ads campaign insights
     ---
     Principles:
-        1. Validate input advertiser_id
-        2. Validate input start_date and end_date
-        3. Make API call for report/integrated/get endpoint
-        4. Append extracted JSON data to list[dict]
-        5. Enforce List[dict] to DataFrame
+        1. Build report request payload
+        2. Request campaign report by page
+        3. Flag retryable API errors
+        4. Paginate until total_page reached
+        5. Flatten dimensions and metrics rows
     ---
     Returns:
-        DataFrame:
+        1. pandas.DataFrame:
             Flattened campaign insights records
     """
 

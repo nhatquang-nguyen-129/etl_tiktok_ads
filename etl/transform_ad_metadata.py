@@ -9,17 +9,17 @@ def transform_ad_metadata(
     df: pd.DataFrame
 ) -> pd.DataFrame:
     """
-    Transform TikTok Ads adset metadata
+    Transform TikTok Ads ad metadata
     ---
     Principles:
-        1. Validate input Dataframe
-        2. Validate required schema columns
-        3. Create copy to prevent side effects
-        4. Parse structured naming convention
-        5. Enrich Dataframe
+        1. Validate input DataFrame columns
+        2. Copy input DataFrame safely
+        3. Split adgroup_name by pipe
+        4. Fill missing parts with unknown
+        5. Drop unused create_time column
     ---
     Returns:
-        1. DataFrame:
+        1. pandas.DataFrame:
             Enforced ad metadata records
     """
 

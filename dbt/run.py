@@ -10,19 +10,19 @@ def dbt_tiktok_ads(
     *,
     google_cloud_project: str,
     select: str,
-):
+) -> None:
     """
     DBT Execution for TikTok Ads
     ---
     Principles:
-        1. Initialize dbt CLI execution environment
-        2. Construct dbt build command with model selection
-        3. Execute dbt build within project directory context
-        4. Capture subprocess execution status and surface failures
-        5. Finalize execution with success confirmation
+        1. Build dbt build command
+        2. Run dbt inside dbt folder
+        3. Stream dbt output to log
+        4. Raise error on failed build
+        5. Log successful dbt build
     ---
     Returns:
-        1. None:
+        None
     """
 
     cmd = [
@@ -34,7 +34,7 @@ def dbt_tiktok_ads(
     ]
 
     print(
-        f"🔄 [DBT] Executing dbt build for TikTok Ads "
+        "🔄 [DBT] Executing dbt build for TikTok Ads "
         f"{select} to Google Cloud Project "
         f"{google_cloud_project}..."
     )
@@ -57,26 +57,26 @@ def dbt_tiktok_ads(
 
         process.wait()
 
-        if process.returncode != 0:
-
-            raise RuntimeError(
-                "❌ [DBT] Failed to execute dbt build for TikTok Ads "
-                f"{select} to Google Cloud Project "
-                f"{google_cloud_project} with return code "
-                f"{process.returncode}."
-            )
-
-        print(
-            f"✅ [DBT] Successfully executed dbt build for TikTok Ads "
-            f"{select} to Google Cloud Project "
-            f"{google_cloud_project}."
-        )
-
     except Exception as e:
 
         raise RuntimeError(
-            "❌ [DBT] Unexpected error while executing dbt build for TikTok Ads "
+            "❌ [DBT] Failed to execute dbt build for TikTok Ads "
             f"{select} to Google Cloud Project "
             f"{google_cloud_project} due to "
             f"{e}."
         ) from e
+
+    if process.returncode != 0:
+
+        raise RuntimeError(
+            "❌ [DBT] Failed to execute dbt build for TikTok Ads "
+            f"{select} to Google Cloud Project "
+            f"{google_cloud_project} due to return code "
+            f"{process.returncode}."
+        )
+
+    print(
+        "✅ [DBT] Successfully executed dbt build for TikTok Ads "
+        f"{select} to Google Cloud Project "
+        f"{google_cloud_project}."
+    )

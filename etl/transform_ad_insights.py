@@ -12,14 +12,14 @@ def transform_ad_insights(
     Transform TikTok Ads ad insights
     ---
     Principles:
-        1. Validate input
-        2. Parse actions
-        3. No need to resolve results
-        4. Normalize date dimension
-        5. Enforce numeric schema
+        1. Validate input DataFrame columns
+        2. Copy input DataFrame safely
+        3. Convert metrics to numeric
+        4. Derive date, year and month
+        5. Drop raw stat_time_day column
     ---
     Returns:
-        1. DataFrame:
+        1. pandas.DataFrame:
             Enforced ad insights records
     """
 

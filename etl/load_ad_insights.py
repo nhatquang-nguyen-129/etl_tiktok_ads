@@ -16,11 +16,11 @@ def load_ad_insights(
     Load TikTok Ads ad insights
     ---
     Principles:
-        1. Validate input DataFrame
-        2. Validate output direction for Google BigQuery
-        3. Set primary key(s) to date
-        4. Use UPSERT mode with parameterized query for deduplication
-        5. Make InternalGoogleBigqueryLoader API call
+        1. Skip empty input DataFrame
+        2. Set date as UPSERT key
+        3. Set partition and cluster columns
+        4. Initialize Google BigQuery loader
+        5. Upsert DataFrame into table
     ---
     Returns:
         None
@@ -35,7 +35,7 @@ def load_ad_insights(
         return
 
     print(
-        "🔄 [LOADER] Triggering to load TikTok Ads ad insights with "
+        "🔄 [LOADER] Trigger to load TikTok Ads ad insights with "
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
     )

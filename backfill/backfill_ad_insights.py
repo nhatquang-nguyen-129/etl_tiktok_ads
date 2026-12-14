@@ -32,16 +32,16 @@ if not all([
         "❌ [BACKFILL] Failed to execute TikTok Ads ad insights backfill due to missing required environment variables."
     )
 
-def backfill():
+def backfill() -> None:
     """
     Backfill TikTok Ads ad insights
     ---
     Principles:
-        1. Resolve execution time window form CLI argument --start_date and --end_date
-        2. Validate OS environment variables
-        3. Load secrets from GCP Secret Manager
-        4. Resolve advertiser_id and access_token
-        5. Dispatch execution to DAG orchestrator
+        1. Validate environment variables
+        2. Parse start_date and end_date arguments
+        3. Initialize Google Secret Manager client
+        4. Read advertiser_id and access_token
+        5. Execute ad insights DAG
     ---
     Returns:
         None
@@ -85,7 +85,7 @@ def backfill():
         )
 
     print(
-        "🔄 [BACKFILL] Triggering to execute TikTok Ads ad insights backfill for "
+        "🔄 [BACKFILL] Trigger to execute TikTok Ads ad insights backfill for "
         f"{ACCOUNT} account of "
         f"{DEPARTMENT} department in "
         f"{COMPANY} company from "
@@ -98,7 +98,7 @@ def backfill():
     try:
 
         print(
-            "🔍 [BACKFILL] Initialize Google Secret Manager client..."
+            "🔍 [BACKFILL] Initializing Google Secret Manager client..."
         )
 
         google_secret_client = secretmanager.SecretManagerServiceClient(
