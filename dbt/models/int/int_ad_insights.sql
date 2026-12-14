@@ -59,7 +59,7 @@ select
     ad.content,
     ad.`type`,
 
-    campaign.campaign_id,
+    ad.campaign_id,
     campaign.campaign_name,
     campaign.platform,
     campaign.objective,
@@ -76,12 +76,16 @@ select
 
 from {{ ref('stg_ad_insights') }} insights
 
-left join `{{ target.project }}.{{ var('company') }}_dataset_tiktok_api_raw.{{ var('company') }}_table_tiktok_{{ var('department') }}_{{ var('account') }}_ad_metadata` ad
-    on insights.advertiser_id = ad.advertiser_id
+left join {{ ref('stg_ad_metadata') }} ad
+    on insights.department    = ad.department
+   and insights.account       = ad.account
+   and insights.advertiser_id = ad.advertiser_id
    and insights.ad_id         = ad.ad_id
 
-left join `{{ target.project }}.{{ var('company') }}_dataset_tiktok_api_raw.{{ var('company') }}_table_tiktok_{{ var('department') }}_{{ var('account') }}_campaign_metadata` campaign
-    on ad.advertiser_id = campaign.advertiser_id
+left join {{ ref('stg_campaign_metadata') }} campaign
+    on ad.department    = campaign.department
+   and ad.account       = campaign.account
+   and ad.advertiser_id = campaign.advertiser_id
    and ad.campaign_id   = campaign.campaign_id
 
 left join `{{ target.project }}.{{ var('company') }}_dataset_tiktok_api_raw.{{ var('company') }}_table_tiktok_{{ var('department') }}_{{ var('account') }}_ad_creative` creative

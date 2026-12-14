@@ -61,6 +61,8 @@ select
     campaign.`group`
 
 from {{ ref('stg_campaign_insights') }} insights
-left join `{{ target.project }}.{{ var('company') }}_dataset_tiktok_api_raw.{{ var('company') }}_table_tiktok_{{ var('department') }}_{{ var('account') }}_campaign_metadata` campaign
-    on insights.advertiser_id = campaign.advertiser_id
-   and insights.campaign_id = campaign.campaign_id
+left join {{ ref('stg_campaign_metadata') }} campaign
+    on insights.department    = campaign.department
+   and insights.account       = campaign.account
+   and insights.advertiser_id = campaign.advertiser_id
+   and insights.campaign_id   = campaign.campaign_id
