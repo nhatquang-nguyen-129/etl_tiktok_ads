@@ -345,7 +345,7 @@ TikTok Business API ─► etl_tiktok_ads ─► BigQuery raw ─► dbt ─► 
 |---|---|
 | Insights theo ngày cấp campaign và ad | Insights cấp advertiser, adgroup |
 | Metadata campaign và ad (kèm tên adgroup trong ad metadata) | Metadata adgroup riêng |
-| Thư viện video của advertiser (ảnh bìa, link xem trước) | Tạo hoặc sửa quảng cáo trên TikTok |
+| Ảnh bìa bài TikTok của từng ad (Spark Ads) | Tạo hoặc sửa quảng cáo trên TikTok |
 | dbt mart | |
 
 ## 4. Cấu trúc repo
@@ -389,17 +389,17 @@ kidsplaza.png              # Logo dùng trong README
 |---|---|---|
 | 1. Insights từng ngày (extract → transform → load, nghỉ 60 giây giữa các ngày) | Gom `campaign_id` | Gom `ad_id` |
 | 2. | Campaign metadata ← `campaign_id` | Ad metadata ← `ad_id` |
-| 3. | – | Creative: toàn bộ thư viện video của advertiser, không theo `ad_id` |
+| 3. | – | Creative: ảnh bìa bài TikTok ← `ad_id` trong ad metadata (L08) |
 | 4. | – | Campaign metadata ← `campaign_id` trong ad metadata |
 | Cuối | `dbt build --select tag:mart,tag:campaign` | `dbt build --select tag:mart,tag:ad` |
 
 - Selector có dấu phẩy là **giao** của các tag, nên mỗi DAG con chỉ dựng mart của mình.
 - Insights retry 3 lần, chờ 60 rồi 90 giây. Ngày không có dữ liệu thì bỏ qua ngày đó.
 - Metadata retry 3 lần, chờ 60 rồi 90 giây, chỉ gọi lại ID lỗi tạm thời (theo L07 của `etl-facebook-ads`): extract gọi từng ID, luôn trả DataFrame đủ cột và trả ID lỗi tạm thời qua `df.attrs["failed_*_ids"]`, `df.attrs["retryable"]`. Gặp HTTP 429 hoặc 3 ID lỗi tạm thời thì để các ID còn lại cho lần sau (`EXTRACT_FAILED_LIMIT = 3`). `advertiser/info` lỗi tạm thời thì mọi ID chuyển sang lần sau. ID lỗi vĩnh viễn và ID API trả danh sách rỗng thì **bỏ qua** kèm ⚠️, không gọi lại. Hết lượt mà còn ID lỗi thì bỏ qua các ID đó và đi tiếp. Token hết hạn, hoặc không lấy được dòng metadata nào, thì dừng DAG con.
-- Creative retry 3 lần cho cả lượt gọi.
+- Creative retry 3 lần như metadata, chỉ gọi lại ad lỗi tạm thời; bài lỗi vĩnh viễn (vd. `40000`) hoặc ad không có bài TikTok thì bỏ qua kèm ⚠️; không lấy được dòng nào thì ⚠️ rồi đi tiếp, không dừng DAG (L08).
 - Cả khoảng ngày không có ID nào: DAG con dừng sớm, không lấy metadata, không chạy dbt.
 - **Hai DAG con chạy song song và cùng lấy campaign metadata là chủ ý, không sửa (K01):** giống `etl-facebook-ads`, song song để số liệu campaign và ad sát nhau nhất; mỗi DAG tự lấy metadata riêng. Dòng trùng của `campaign_metadata` được khử ở `stg_campaign_metadata` (L03).
-- Tầng extract gắn cờ `retryable` đúng cho mọi chỗ gọi API (L01); metadata không còn dừng vì một ID lỗi (L02). Lỗi còn lại làm DAG con dừng sớm: D3 ở mục 9 (xử lý chung lượt creative).
+- Tầng extract gắn cờ `retryable` đúng cho mọi chỗ gọi API (L01); metadata không còn dừng vì một ID lỗi (L02); creative rỗng không còn dừng DAG ad (L08).
 
 ## 6. Quy ước riêng
 
@@ -422,24 +422,24 @@ kidsplaza.png              # Logo dùng trong README
 
 ## 7. Bảng dữ liệu
 
-UPSERT = DELETE theo khoá rồi `WRITE_APPEND`, không nằm trong một transaction. **Đây là chủ ý, không sửa (K02):** giống `etl-facebook-ads`, `today` và `last3days` chạy lại thường xuyên nên tự bù số thiếu; plugin dùng chung với `etl-facebook-ads`. Schema raw suy từ DataFrame lúc tạo bảng; cột kết thúc bằng `_id` luôn là STRING. **Mọi tài khoản dùng VND** (không có số lẻ); có thể đổi trong tương lai nhưng hiện chưa. Nếu thêm tài khoản tiền có số lẻ thì phải kiểm tra lại kiểu `spend` trong transform và `stg`.
+UPSERT = DELETE theo khoá rồi `WRITE_APPEND`, không nằm trong một transaction. **Đây là chủ ý, không sửa (K02):** giống `etl-facebook-ads`, `today` và `last3days` chạy lại thường xuyên nên tự bù số thiếu; plugin dùng chung với `etl-facebook-ads`. Schema raw suy từ DataFrame lúc tạo bảng; cột kết thúc bằng `_id` luôn là STRING. **Kiểu metric cố định (L14):** transform ép `spend` thành `float64`, mọi metric đếm thành `int64`, nên mọi bảng tháng raw có cùng schema; `stg` `cast(spend as float64)`, mart có `spend` `FLOAT64` (trước 2026-12-16 là `INT64`). Đơn vị tiền nằm ở cột `currency` (lấy từ `advertiser/info/`), hiện mọi tài khoản là `VND`; không cộng `spend` của các `currency` khác nhau.
 
 ### Raw
 
 | Hậu tố | Grain | Khoá UPSERT | Cột chính |
 |---|---|---|---|
-| `campaign_m{MM}{YYYY}` | ngày × campaign | `date` | `advertiser_id`, `campaign_id`, 11 metric ở mục 8, `date`, `year`, `month` |
+| `campaign_m{MM}{YYYY}` | ngày × campaign | `date` | `advertiser_id`, `campaign_id`, 11 metric ở mục 8 (`result` là tổng `result` của các adgroup, L11), `date`, `year`, `month` |
 | `ad_m{MM}{YYYY}` | ngày × ad | `date` | `advertiser_id`, `ad_id`, 11 metric ở mục 8, `date`, `year`, `month` (không có `campaign_id`, `adgroup_id`) |
-| `campaign_metadata` | campaign | `advertiser_id`, `campaign_id` | `advertiser_name`, `campaign_name`, `operation_status`, `result_type` (là `objective` của API, đổi tên), `platform` (`TikTok`), các cột tách từ tên |
-| `ad_metadata` | ad | `advertiser_id`, `ad_id` | `advertiser_name`, `ad_name`, `adgroup_id`, `adgroup_name`, `campaign_id`, `campaign_name`, `operation_status`, `ad_format`, `optimization_event`, `video_id`, các cột tách từ tên adgroup |
-| `ad_creative` | video | `advertiser_id`, `video_id` | `video_cover_url`, `preview_url`, `create_time` |
+| `campaign_metadata` | campaign | `advertiser_id`, `campaign_id` | `advertiser_name`, `currency` (L14), `campaign_name`, `operation_status`, `objective_type` (mục tiêu campaign của API, L10), `optimization_goal` (chung của các adgroup trong campaign, L10), `platform` (`TikTok`), các cột tách từ tên |
+| `ad_metadata` | ad | `advertiser_id`, `ad_id` | `advertiser_name`, `currency` (L14), `ad_name` (tên trên Ads Manager, ad Smart+ lấy từ `smart_plus/ad/get/`, L13), `adgroup_id`, `adgroup_name`, `campaign_id`, `campaign_name`, `operation_status`, `ad_format`, `optimization_event`, `optimization_goal` (của adgroup, L09), `video_id`, `identity_type`, `identity_id`, `tiktok_item_id`, các cột tách từ tên adgroup |
+| `ad_creative` | ad | `advertiser_id`, `ad_id` | `tiktok_item_id`, `video_cover_url` (`poster_url` của bài TikTok, link tạm thời hết hạn khoảng 24 giờ) |
 
 Metadata chỉ giữ giá trị mới nhất. Cột tách từ tên theo dấu `|` (đếm từ 0, thiếu thì `unknown`):
 
 - `campaign_name`: 0 `objective`, 1 `budget_group`, 2 `region`, 3 `category_level_1`, 6 `optimization`, 7 `track`, 8 `pillar`, 9 `group` (bỏ 4 và 5).
 - `adgroup_name`: 0 `location`, 1 `gender`, 2 `age`, 3 `audience`, 4 `format`, 5 `strategy`, 6 `angle`, 7 `content`, 8 `type`.
 
-Cột `objective` trong metadata là phần tách từ tên campaign, không phải objective của API (objective của API nằm ở `result_type`).
+Cột `objective` trong metadata là phần tách từ tên campaign, không phải objective của API (objective của API nằm ở `objective_type`, không lên mart).
 
 ### Mart
 
@@ -452,22 +452,25 @@ Cả hai partition theo `date`.
 | Cluster | `advertiser_id`, `campaign_id` | `advertiser_id`, `ad_id` |
 | Thời gian | `date`, `month` (`YYYY-MM`), `year` | Như bên trái |
 | Định danh | `department`, `account`, `advertiser_id`, `campaign_id`, `campaign_name`, `campaign_status` | `department`, `account`, `advertiser_id`, `campaign_id` (lấy từ ad metadata, L03), `adgroup_id`, `ad_id`, `ad_name`, `ad_status`, `video_id`, `video_cover_url` |
-| Metric | `impressions`, `clicks`, `spend`, `result`, `result_type`, `engaged_view_15s`, `purchase` | `impressions`, `clicks`, `spend`, `result`, `optimization_event`, `engaged_view_15s`, `purchase` |
+| Metric | `impressions`, `clicks`, `spend`, `currency`, `result`, `result_type`, `optimization_goal`, `engaged_view_15s`, `purchase`, `onsite_total_purchase`, `onsite_shopping`, `offline_shopping_events`, `messaging_total_conversation_tiktok_direct_message` | `impressions`, `clicks`, `spend`, `currency`, `result`, `result_type`, `optimization_event`, `optimization_goal`, `engaged_view_15s`, `purchase`, 4 metric như bên trái |
 | Từ tên campaign | `platform`, `objective`, `budget_group`, `region`, `category_level_1`, `optimization`, `track`, `pillar`, `group` | Như bên trái |
 | Từ tên adgroup | – | `adgroup_name`, `location`, `gender`, `age`, `audience`, `format`, `strategy`, `angle`, `content`, `type` |
 
 - `*_status` theo `operation_status`: 🟢 `ENABLE` / `AUDIT`, ⚪ `DISABLE` / `PAUSED`, 🔴 `REJECT` / `DELETE` / `INVALID` / `FROZEN`, ❓ còn lại hoặc thiếu metadata.
 - `stg_campaign_metadata`, `stg_ad_metadata` gộp metadata mọi tài khoản, giữ một dòng cho mỗi `department`, `account`, `advertiser_id` và ID; `int_*` join theo các khoá đó. Mart ad lấy `campaign_id` từ ad metadata.
-- Riêng `ad_creative` vẫn join bảng raw của tài khoản đang chạy (`var('department')`, `var('account')`): tài khoản khác thiếu `video_cover_url` (xem Tồn đọng chính: creative ở mục 9).
-- `result` là metric `result` do TikTok tính theo mục tiêu tối ưu; code không tự quy đổi. Cấp campaign gắn nhãn `result_type` (objective của campaign), cấp ad gắn `optimization_event`. Không cộng chung `result` khác loại.
+- `stg_ad_creative` gộp creative mọi tài khoản như `etl-facebook-ads` (không cần `qualify` vì chỉ DAG ad ghi); `int_ad_insights` join theo `department`, `account`, `advertiser_id`, `ad_id` từ phía insights; `video_id` lấy từ ad metadata (L08).
+- `video_cover_url` là link tạm thời của TikTok (`x-expires` khoảng 24 giờ sau khi lấy, kiểm chứng 2026-12-16). Ad còn trong khoảng ngày của lần chạy được lấy link mới; ad đã ngừng giữ link đã hết hạn. Muốn ảnh xem được lâu dài thì phải lưu ảnh lên GCS (xem mục 10).
+- **ID ad:** `ad_id` của insights và metadata là ID creative. Với campaign Upgraded Smart+ (`campaign_automation_type = UPGRADED_SMART_PLUS_CREATIVE`), Ads Manager hiển thị `smart_plus_ad_id`, khác `ad_id`; hiện mỗi ad Smart+ có đúng một creative nên số liệu khớp từng ad. **Người dùng chốt:** không đưa `smart_plus_ad_id` lên mart. Tên ad trên Ads Manager là tên ad Smart+, nên `ad_name` lấy từ `smart_plus/ad/get/` (L13).
+- `result` là metric `result` do TikTok tính theo mục tiêu tối ưu của adgroup. Cấp campaign API luôn trả `result` = 0 nên extract cộng `result` của các adgroup (L11). Nhãn `result_type` ở cả hai mart = `optimization_goal` (cấp campaign: mục tiêu chung của các adgroup, L10; cấp ad: của adgroup, L09). **Riêng mục tiêu `REACH`** (L12): reach đã khử trùng nên không cộng được qua ngày hay qua ad, `int_*` thay `result` bằng `impressions` và `result_type` = `IMPRESSIONS` (giống `etl-facebook-ads`); `optimization_goal` vẫn giữ `REACH`. Thiếu metadata thì `result_type` rỗng, `result` giữ nguyên. `optimization_event` chỉ là sự kiện chuyển đổi: rỗng với mục tiêu `REACH`, `FOLLOWERS` và với mọi ad Smart+ (API không trả ở cấp ad). Không cộng chung `result` khác `result_type`.
 - Hai mart có cùng chi phí ở hai cấp: không cộng `spend` của chúng với nhau.
-- 5 metric extract và ghi vào raw nhưng `stg` không chọn nên không lên mart: `complete_payment`, `onsite_total_purchase`, `offline_shopping_events`, `onsite_shopping`, `messaging_total_conversation_tiktok_direct_message` (xem mục 10).
+- `onsite_total_purchase`, `onsite_shopping`, `offline_shopping_events`, `messaging_total_conversation_tiktok_direct_message` lên cả hai mart, `stg` ép `INT64` (L12). **Người dùng chốt:** `complete_payment` chỉ extract và ghi raw, không lên mart. Ngày 2026-12-16 cả 5 metric đều bằng 0 trong 30 ngày (`onsite_shopping` có lúc trả `-`, transform đổi thành 0).
 
 ## 8. Lưu ý TikTok Business API
 
 - **Phiên bản:** `v1.3`, gốc `https://business-api.tiktok.com/open_api/v1.3/`. Gọi bằng `requests`, không dùng SDK.
-- **Cách gửi request:** mọi endpoint dùng `GET`, tham số đặt trong **JSON body** (`requests.get(..., json=payload)`), không đặt trên query string. TikTok có chính thức hỗ trợ GET kèm body không: chưa kiểm chứng; production đang chạy được. Timeout `(30, 600)` giây (kết nối, đọc).
+- **Cách gửi request:** mọi endpoint dùng `GET`. `report`, `advertiser`, `campaign`, `adgroup`, `ad` đặt tham số trong **JSON body** (`requests.get(..., json=payload)`); TikTok có chính thức hỗ trợ GET kèm body không: chưa kiểm chứng, production đang chạy được. **Riêng `identity/get/`, `identity/video/info/`, `smart_plus/ad/get/` chỉ đọc query string** (`params=`): gửi body thì báo `40002 advertiser_id: value is required` (kiểm chứng 2026-12-16). Timeout `(30, 600)` giây (kết nối, đọc).
 - **Insights:** `report/integrated/get/`, `report_type=BASIC`, `data_level=AUCTION_CAMPAIGN` hoặc `AUCTION_AD`, mỗi lần gọi một ngày (`start_date` = `end_date`).
+  - Cấp campaign gọi thêm `data_level=AUCTION_ADGROUP` (dimensions `adgroup_id`, `stat_time_day`; metrics `result`, `campaign_id`) rồi cộng `result` theo campaign, vì `result` cấp campaign luôn 0 (L11). Lỗi của lần gọi này xử lý như lời gọi insights chính. Kiểm chứng 2026-12-16: tổng adgroup = tổng ad ở 223/223 campaign × ngày.
   - Dimensions: `campaign_id` hoặc `ad_id`, cùng `stat_time_day`.
   - Metrics: `result`, `spend`, `impressions`, `clicks`, `engaged_view_15s`, `purchase`, `complete_payment`, `onsite_total_purchase`, `offline_shopping_events`, `onsite_shopping`, `messaging_total_conversation_tiktok_direct_message`.
   - Phân trang: `page_size=1000`, tăng `page` tới `data.page_info.total_page` (L06); dừng sớm khi trang rỗng; thiếu `page_info` thì dừng khi trang trả về ít hơn 1000 dòng. Giới hạn `page_size` tối đa: chưa kiểm chứng.
@@ -477,10 +480,15 @@ Cả hai partition theo `date`.
 
   | Endpoint | Cách gọi | Field / dữ liệu lấy |
   |---|---|---|
-  | `advertiser/info/` | `advertiser_ids=[advertiser_id]`, mỗi lượt metadata gọi 1 lần | `name` |
-  | `campaign/get/` | Từng ID, `filtering.campaign_ids=[id]` | `advertiser_id`, `campaign_id`, `campaign_name`, `campaign_type`, `operation_status`, `objective` |
-  | `ad/get/` | Từng ID, `filtering.ad_ids=[id]` | `ad_id`, `ad_name`, `adgroup_id`, `adgroup_name`, `campaign_id`, `campaign_name`, `operation_status`, `create_time`, `ad_format`, `optimization_event`, `video_id` |
-  | `file/video/ad/search/` | Cả thư viện video, `page_size=100`, phân trang theo `page_info.total_page` | `video_id`, `video_cover_url`, `preview_url`, `create_time` |
+  | `advertiser/info/` | `advertiser_ids=[advertiser_id]`, mỗi lượt metadata gọi 1 lần | `name`, `currency` (trả mặc định, không cần `fields`; cùng response có `timezone`, tài khoản hiện tại là `Asia/Jakarta`, UTC+7) |
+  | `campaign/get/` | Từng ID, `filtering.campaign_ids=[id]` | `advertiser_id`, `campaign_id`, `campaign_name`, `campaign_type`, `operation_status`, `objective_type` (`objective` cũ luôn trả `LANDING_PAGE`, L10) |
+  | `ad/get/` | Từng ID, `filtering.ad_ids=[id]` | `ad_id`, `ad_name` (chỉ dùng cho ad không phải Smart+; với Smart+ là caption + `_` + tên ad do TikTok tự ghép, L13), `smart_plus_ad_id`, `adgroup_id`, `adgroup_name`, `campaign_id`, `campaign_name`, `operation_status`, `create_time`, `ad_format`, `optimization_event`, `video_id`, `identity_type`, `identity_id`, `tiktok_item_id` |
+  | `adgroup/get/` | Ad metadata: theo lô 100 ID, `filtering.adgroup_ids` (L09). Campaign metadata: theo lô 100 campaign, `filtering.campaign_ids`, `page_size=1000`, phân trang theo `total_page` (L10) | `adgroup_id`, `campaign_id`, `optimization_goal`. Campaign có nhiều goal khác nhau thì để trống kèm ⚠️ (2026-12-16: 125/125 campaign chỉ một goal) |
+  | `smart_plus/ad/get/` | Query string, theo lô 100 `smart_plus_ad_id` (lấy từ `ad/get/`), `filtering` mã hoá JSON | `smart_plus_ad_id`, `ad_name` → `ad_name` của ad Smart+ (L13) |
+  | `identity/get/` | Query string, 1 lần mỗi lượt creative, trả mọi identity trong một lần gọi (415 identity, không phân trang) | `identity_id`, `identity_authorized_bc_id` (bắt buộc khi gọi bài `BC_AUTH_TT`) |
+  | `identity/video/info/` | Query string, từng bài (`identity_type`, `identity_id`, `item_id`), bài trùng chỉ gọi một lần | `video_detail.video_info.poster_url` → `video_cover_url` |
+
+  Ảnh bìa: ad của tài khoản đều là bài TikTok (Spark Ads, `identity_type` là `AUTH_CODE` hoặc `BC_AUTH_TT`), `video_id` và `image_ids` rỗng, nên không lấy được từ thư viện video. Ngày 2026-12-16: 705/707 ad có `tiktok_item_id` (2 ad `LIVE_CONTENT` không có); 73/75 ad có chi tiêu trong 30 ngày lấy được ảnh (99,2% `spend`). Cần quyền **Read identity** (Creative management → TikTok posts management) của app; đã bật và ủy quyền lại token chung ngày 2026-12-16. oEmbed công khai của TikTok không trả `thumbnail_url` (kiểm chứng cùng ngày), không dùng.
 
   `ad/get/` và `campaign/get/` có trả về đối tượng đã xoá không: chưa kiểm chứng.
 - **Nhận biết lỗi:** TikTok có thể trả HTTP 200 nhưng báo lỗi qua trường `code` trong JSON. Mỗi chỗ gọi API có hai khối: khối `try` chỉ gồm `requests.get`, `raise_for_status()`, `resp.json()`; khối kiểm tra `code` nằm **ngoài** `try`, nên lỗi gắn cờ ở đó đi thẳng lên DAG, không bị `except Exception` bọc lại. Mọi `code != 0` là lỗi:
@@ -493,9 +501,9 @@ Cả hai partition theo `date`.
 
   `"data": null` hoặc `"list": null` được coi là danh sách rỗng. `advertiser/info` trả danh sách rỗng thì `advertiser_name` để trống kèm ⚠️, không dừng (L07).
 
-  Ý nghĩa thật của từng mã (vd. mã nào là throttling) chưa kiểm chứng với tài liệu TikTok; repo không có tài liệu mã lỗi. Người dùng xác nhận cần kiểm tra thêm về tính chính xác (xem mục 10).
+  Ý nghĩa thật của từng mã (vd. mã nào là throttling) chưa kiểm chứng với tài liệu TikTok; repo không có tài liệu mã lỗi. **Giữ nguyên tập mã hiện tại cho tới khi có bằng chứng rõ, là chủ ý, không sửa (K06).** Ngày 2026-12-14: trang Return codes của `business-api.tiktok.com` chỉ hiển thị bằng JavaScript nên không đọc được; nguồn bên thứ ba mâu thuẫn về `40100` (rate limit theo SleekFlow, kodahq; token không hợp lệ theo Adskull). Cách kiểm chứng: đọc `message` đi kèm mã trong log Cloud Run Job (lọc `"with error code"`) (xem mục 10). Mã đọc được từ `message` thật ngày 2026-12-16 (đều thuộc nhóm Còn lại): `40000` không tìm thấy bài hoặc thiếu thông tin ủy quyền, `40001` app thiếu quyền endpoint, `40002` sai hoặc thiếu tham số.
 - **Bảo mật token:** token gửi qua header `Access-Token`, không nằm trên URL hay body. Lỗi của `requests` chỉ ghi URL, nên `{e}` không chứa token, vì vậy **áp dụng quy tắc raise của Phần 1** (`raise ... from e`), không cần ngoại lệ `from None` như `etl-facebook-ads`. Message lỗi do TikTok trả về có thể lặp lại token không: chưa kiểm chứng.
-- **Giới hạn gọi API:** code không đọc header hạn mức, chỉ nghỉ 60 giây giữa các ngày insights; metadata gọi từng ID liên tục, không nghỉ.
+- **Giới hạn gọi API:** code không đọc header hạn mức, chỉ nghỉ 60 giây giữa các ngày insights; metadata và creative gọi từng ID / từng bài liên tục, không nghỉ.
 
 ## 9. Chưa theo chuẩn Phần 1
 
@@ -505,41 +513,56 @@ Rà soát lần đầu theo Phần 1, Phần 2 và bảng tham chiếu `etl-face
 
 ### Ảnh hưởng dữ liệu hoặc bảo mật
 
-| Mã | File:dòng | Quy tắc bị lệch | Bằng chứng | Cách sửa đề xuất |
-|---|---|---|---|---|
-| D3 | `dags/_dags_ad_insights.py:363` | `pd.concat([])` lỗi `ValueError` khi creative không có dòng nào. Advertiser không có video trong thư viện (chỉ chạy quảng cáo ảnh) làm DAG ad **luôn dừng** trước campaign metadata và dbt. Phần metadata của lỗi này đã sửa ở L02 | Chắc chắn: `pd.concat([])` báo `No objects to concatenate` | Kiểm tra danh sách rỗng trước `pd.concat`; creative rỗng thì ⚠️ và đi tiếp |
-| D9 | `etl/extract_campaign_metadata.py:414`; `transform_campaign_metadata.py:72` | `result_type` lấy từ field `objective` của `campaign/get`. Trong v1.3, mục tiêu campaign có thể nằm ở `objective_type`, còn `objective` có thể là field cũ với giá trị khác | Nghi ngờ: chưa kiểm chứng; cần chạy `select distinct result_type from …_campaign_metadata` | Tuỳ kết quả: đổi sang `objective_type` hoặc giữ nguyên |
-| D10 | `etl/transform_*_insights.py:68`–`85` | Metric ép bằng `pd.to_numeric(..., errors="coerce").fillna(0)`: cùng một metric có thể là `int64` ngày này, `float64` ngày khác (một giá trị lẻ hoặc không đọc được). Plugin suy schema từ ngày đầu tạo bảng tháng, nên kiểu cột có thể lệch giữa các bảng tháng, có thể làm lần ghi sau lỗi (L11 của `etl-facebook-ads`) | Nghi ngờ: cần so `INFORMATION_SCHEMA.COLUMNS` của các bảng `campaign_m*`, `ad_m*` | Ép kiểu cố định từng metric trong transform (đếm → `int64`, `spend` theo quyết định VND) và `cast` trong `stg` |
-| D12 | `etl/extract_*.py`, các tập mã lỗi | Mã `40100`, `40101` coi là token hết hạn, `40102` coi là retryable. Nếu thực tế ngược lại thì throttling làm job dừng ngay, còn token hết hạn bị retry vô ích | Nghi ngờ: người dùng đang kiểm tra (Phần 2 mục 10) | Sửa tập mã sau khi có tài liệu |
-
-### Tồn đọng chính: creative (xử lý riêng)
-
-`extract_ad_creative` lấy **toàn bộ thư viện video** của advertiser mỗi lần chạy (`file/video/ad/search/`), không theo `ad_id` đang có insights; mart ad ghép ảnh bìa qua `video_id` của ad metadata. Cần giải quyết trong một lượt riêng:
-
-- Thời gian chạy và hạn mức API khi thư viện lớn.
-- Quảng cáo không có `video_id` (ảnh, carousel, Spark Ads) không có ảnh bìa.
-- Khoá `advertiser_id`, `video_id` khác grain ad của Facebook (`ad_id`).
-- Lỗi D3 (thư viện rỗng làm DAG ad dừng): người dùng chốt xử lý chung trong lượt creative này.
-- Phần creative của D4 (xem L03): `int_ad_insights.sql:91`–`93` vẫn join bảng raw `ad_creative` của tài khoản đang chạy, nên ad của tài khoản khác thiếu `video_cover_url`. Cách sửa: thêm `stg_ad_creative` gộp mọi tài khoản như `etl-facebook-ads`.
+Không còn nợ ở nhóm này (D9 sửa ở L10, D10 sửa ở L14).
 
 ### Văn phong và vận hành
 
 | Mã | File:dòng | Quy tắc bị lệch | Bằng chứng | Cách sửa đề xuất |
 |---|---|---|---|---|
-| V2 | `etl/extract_ad_metadata.py:253`; `extract_campaign_metadata.py:241` | Gọi API từng ID một: 500 ad tốn 500 lượt gọi, không nghỉ | Chắc chắn về code; số ID tối đa mỗi lần lọc chưa kiểm chứng | Gom ID theo lô trong `filtering`, sau khi kiểm chứng giới hạn |
+| V2 | `etl/extract_ad_metadata.py:253`; `extract_campaign_metadata.py:241` | Gọi API từng ID một: 500 ad tốn 500 lượt gọi, không nghỉ | Chắc chắn về code; `adgroup/get/` nhận 100 ID mỗi lần lọc (kiểm chứng 2026-12-16), `ad/get/`, `campaign/get/` chưa kiểm chứng | Gom ID theo lô trong `filtering`, sau khi kiểm chứng giới hạn |
 | V10 | `etl/extract_*.py` | Lệch khuôn extract của Phần 1: header nằm dưới comment `# Validate input`; `payload` viết một dòng (`{"advertiser_ids": [advertiser_id]}`); comment loại lỗi thụt không đều. Khuôn `# Initialize … client` cần chốt cho `requests` (xem Phần 2 mục 10) | Chắc chắn | Theo khuôn chốt với người dùng |
-| V12 | `docs/*.md`, `README.md` | Docs lệch code (T12 của `etl-facebook-ads`): `etl.md` ghi phân trang theo `has_more`, `data_level = advertiser \| campaign \| adgroup \| ad`, "initializes API client", ép `spend` thành `INT64`, tên lớp `internalGoogleBigqueryLoader`; `dbt.md` ghi `--select tag:campaign`; `dags.md` ghi `secret_advertiser_name`; README còn tên nhánh mẫu `current_branch`, `development_branch` | Chắc chắn | Đồng bộ docs với code sau khi sửa logic |
 | V13 | Toàn repo | Chưa có unit test, dbt test, git tag version | Chắc chắn | Bổ sung dần, ưu tiên extract (retry) và transform |
 
 ## 10. Việc còn mở
 
-- **Mã lỗi TikTok (cần kiểm tra tính chính xác):** `40100`, `40101`, `40102`, `50000`, `50001` có đúng nghĩa như code đang xếp nhóm không? Mã throttling của TikTok là mã nào, có đang bị coi là token hết hạn không?
+- **Mã lỗi TikTok (giữ nguyên, K06):** `40100`, `40101`, `40102`, `50000`, `50001` có đúng nghĩa như code đang xếp nhóm không? Mã throttling của TikTok là mã nào, có đang bị coi là token hết hạn không (nguồn bên thứ ba cho rằng `40100` có thể là rate limit)? Chỉ đổi khi có tài liệu chính thức hoặc `message` thật trong log.
 - **Bên đọc mart:** mart được hệ thống nào đọc (SaaS, Looker Studio, …)? Nếu có hệ thống ngoài đọc thì đổi tên / xoá cột, đổi grain hay đổi nghĩa metric là thay đổi major.
-- **Metric chưa lên mart:** 5 metric purchase / shopping / messaging đã có trong raw; có cần đưa lên mart không?
-- **GET kèm JSON body:** có cần chuyển tham số sang query string theo tài liệu TikTok không?
+- **GET kèm JSON body:** `identity/*` bắt buộc query string; các endpoint còn lại có cần chuyển sang query string theo tài liệu TikTok không?
+- **Ảnh bìa lâu dài:** `video_cover_url` hết hạn khoảng 24 giờ; phương án lưu ảnh lên GCS ghi ở mục 11, chờ đánh giá. Ad không phải bài TikTok (video tải lên, ảnh, `LIVE_CONTENT`) chưa có nguồn ảnh bìa: hiện tài khoản không có ad loại này ngoài 2 ad `LIVE_CONTENT`.
 - **`dbt/profiles.yml` đọc project từ env (K04):** đề xuất riêng sau.
-- **Xử lý riêng sau:** quảng cáo / campaign đã xoá có được insights và metadata trả về đủ không; `video_cover_url`, `preview_url` có hết hạn không; production có bao nhiêu tài khoản, các Job có chạy trùng giờ không (mọi Job dựng lại cùng bảng mart).
-- **Hạ tầng:** lịch Scheduler, MODE từng Job, timeout Cloud Run và cách deploy không có trong repo.
+- **Xử lý riêng sau:** quảng cáo / campaign đã xoá có được insights và metadata trả về đủ không; production có bao nhiêu tài khoản, các Job có chạy trùng giờ không (mọi Job dựng lại cùng bảng mart).
+- **Hạ tầng:** lịch Scheduler, MODE từng Job, timeout Cloud Run và cách deploy không có trong repo. Người dùng cho biết (2026-12-16): Scheduler chỉ chạy MODE `today` và `last3days`; dữ liệu cũ hơn gần như không cập nhật lại.
+
+
+## 11. Định hướng phiên bản sau
+
+**Chưa triển khai, chờ đánh giá.** Ghi lại để cân nhắc khi lên `3.0.0`.
+
+### Lưu ảnh bìa lên GCS
+
+- **Vấn đề:** `poster_url` của TikTok hết hạn khoảng 24 giờ sau khi lấy (link Facebook sống lâu hơn). Ad chỉ được lấy lại ảnh khi có insights trong khoảng ngày của lần chạy (`today`, `last3days`), nên ảnh của ad cũ hơn vài ngày không còn xem được. Người dùng thường xem ảnh của ad trong 7 đến 14 ngày gần nhất và tạm chấp nhận mất ảnh cũ như Facebook.
+- **Luồng:** `identity/video/info` lấy `poster_url` → tải ảnh trong lúc link còn hạn → upload `gs://<bucket>/tiktok/<advertiser_id>/<tiktok_item_id>.jpg` → ghi link GCS vào raw `ad_creative` → mart.
+- **Thiết kế dự kiến:**
+  - Tên file theo `tiktok_item_id`: mỗi bài tải một lần, file đã có thì bỏ qua (không cần gọi lại `identity/video/info`).
+  - Đúng tầng Phần 1: extract chỉ lấy `poster_url`; `load_ad_creative` gọi plugin mới (vd. `plugins/google_cloud_storage.py`, lớp `InternalGoogleCloudStorageUploader`) upload ảnh, thay link, rồi mới ghi BigQuery. Có thể dùng chung plugin cho các repo khác như `google_bigquery.py`.
+  - Lỗi tải hoặc upload: lỗi tạm thời thì retry; lỗi hẳn thì giữ link TikTok kèm ⚠️, không dừng DAG.
+- **Cần quyết trước khi làm:**
+  - Cách mở quyền xem: bucket public (`allUsers` đọc, dashboard nào cũng hiện được; org policy *Public access prevention* có thể chặn, chưa kiểm chứng), bucket riêng (chỉ người có quyền xem, dashboard có thể không hiện ảnh), signed URL (tối đa 7 ngày, không giải quyết gốc vấn đề).
+  - Cột mart: giữ `video_cover_url` nhưng đổi nghĩa giá trị, hay thêm cột mới.
+  - Dọn ảnh cũ bằng lifecycle rule của bucket (vd. sau 14 ngày) hay giữ mãi.
+- **Hạ tầng đi kèm:** bucket ở `asia-southeast1`; service account của Cloud Run Job cần quyền ghi và đọc bucket; ghim `google-cloud-storage` vào `requirements/base.in`.
+- **Chi phí ước tính mỗi tháng** (đơn giá GCS Standard Singapore theo hiểu biết ngày 2026-12-16, **chưa kiểm chứng giá hiện hành**; free tier 5 GB chỉ áp dụng vùng US):
+
+  | Hạng mục | Giả định | Chi phí |
+  |---|---|---|
+  | Lưu trữ | ~700 ảnh × ~150 KB ≈ 0,1 GB | ≈ $0,002 |
+  | Upload (Class A) | ~30 bài mới mỗi ngày | ≈ $0,005 |
+  | Kiểm tra file đã có (Class B) | ~100 lượt mỗi ngày | ≈ $0,001 |
+  | Băng thông khi xem dashboard | 100 lượt mở × 50 ảnh × 150 KB mỗi ngày ≈ 22 GB, ~$0,12/GB | ≈ $2–3 |
+  | Cloud Run chạy thêm | ~30 ảnh mỗi ngày | Vài cent |
+
+  Tổng khoảng $1–3 mỗi tháng, chủ yếu là băng thông theo số lượt xem. Chi phí chính là công triển khai và vận hành thêm một thành phần (bucket, IAM, plugin).
+- **Thay đổi version:** thêm hạ tầng GCS là thay đổi kiến trúc, dự kiến `3.0.0`.
 
 ---
 
@@ -561,6 +584,13 @@ Rà soát lần đầu theo Phần 1, Phần 2 và bảng tham chiếu `etl-face
 | L05 | Chưa phát hành | **Build context chép cả `venv/`, `.git/` vào image** (D8). `Dockerfile` có `COPY . .` mà không có `.dockerignore`: `docker build` trên máy chép `venv/` (khoảng 20.000 file), `.git/`, `__pycache__`, `dbt/target`, `dbt/logs`, `requirements/base.txt` và mọi file bí mật bị gitignore (nếu có) | `Dockerfile` có `COPY . .` mà không có `.dockerignore`; `git status --ignored` liệt kê file bị gitignore trong thư mục repo | Chép nguyên `.dockerignore` của `etl-facebook-ads` (L12 bên đó). Kiểm thử: build image `busybox` thử với `COPY . .`, build context còn 54 file, không có `venv/`, `.git/`, cache, `dbt/target`, `dbt/logs`, `base.txt`; vẫn đủ `main.py`, `dags/`, `etl/`, `backfill/`, `plugins/`, `requirements/base.in`, `dbt/` gồm models và cấu hình. Không đổi `Dockerfile` |
 | L06 | Chưa phát hành | **Insights có thể chỉ lấy trang đầu mà không báo lỗi** (D11). Phân trang dừng khi trang trả về ít hơn `page_size=1000` dòng. Nếu API giới hạn `page_size` thấp hơn 1000 (chưa kiểm chứng) thì trang đầu luôn ít hơn 1000 dòng, extract dừng ngay, các trang sau bị bỏ, raw và mart thiếu số. Phụ: ngày có đúng 1000 dòng tốn thêm một lượt gọi trang rỗng | Trong extract có phân trang, tìm điều kiện dừng `len(batch) < page_size` mà không đọc `page_info` / `total_page` / `has_more` của response. Giả lập API trả ít dòng hơn `page_size` yêu cầu mỗi trang | `extract_campaign_insights.py`, `extract_ad_insights.py` dừng theo `data.page_info.total_page` như `extract_ad_creative`; dừng khi trang rỗng; thiếu `page_info` thì giữ cách cũ. Kiểm thử với response giả: API giới hạn 500 dòng mỗi trang, 1200 dòng thì bản cũ lấy 500, bản mới lấy đủ 1200; 2500 dòng, 0 dòng, thiếu `page_info`, `total_page` dạng chuỗi đều đúng; DataFrame và payload khi không bị giới hạn giống bản cũ. Test L01, L02 vẫn đạt |
 | L07 | Chưa phát hành | **Response lạ làm DAG con dừng mà không retry** (V3). Các đoạn đọc response nằm ngoài `try` nên lỗi không được gắn cờ `retryable`: (1) body là JSON hợp lệ nhưng không phải object (vd. `[1, 2]`) làm `data.get` lỗi `AttributeError` ở cả 7 chỗ gọi API; (2) `extract_ad_creative` đọc `data.get("data", {}).get("page_info")` lỗi khi `"data": null`, và lỗi `TypeError` khi `"list": null`; (3) `advertiser/info` đọc `data["data"]["list"][0]` lỗi `TypeError` / `IndexError` khi `data` null hoặc danh sách rỗng, làm dừng cả lượt metadata; (4) metadata từng ID lỗi `TypeError` khi `"list": null` | Tìm `data["..."]` và `.get("...", {}).get(` đọc response ngoài `try`; tìm `.get("list", [])` (không chặn được `null`); giả lập body `[1, 2]`, `"data": null`, `"list": null`, danh sách rỗng | 5 file extract: kiểm tra `isinstance(data, dict)` ngay sau `resp.json()` trong `try`, không phải object thì báo `JSONDecodeError` để đi nhánh retry sẵn có (insights, creative: `retryable = True`; metadata: ID vào `failed_*_ids`); đọc `data` / `list` / `page_info` / `total_page` bằng `or {}`, `or []`, `or 1`; `advertiser/info` rỗng thì `advertiser_name` để trống kèm ⚠️. Kiểm thử với response giả: bản cũ lỗi không gắn cờ ở 12 tình huống, bản mới đều retry hoặc chạy tiếp; response bình thường cho DataFrame và payload giống bản cũ |
+| L08 | Chưa phát hành | **Mart ad gần như không có ảnh bìa và DAG ad có thể dừng vì creative** (D3, phần creative của D4). (1) `extract_ad_creative` lấy cả thư viện video (`file/video/ad/search/`) rồi mart ghép theo `video_id`, nhưng ad của tài khoản đều là Spark Ads (bài TikTok) có `video_id` rỗng: 705/707 ad không bao giờ có `video_cover_url`; (2) thư viện rỗng thì `pd.concat([])` lỗi, DAG ad dừng trước campaign metadata và dbt; (3) creative join bảng raw của tài khoản đang chạy (`var('department')`, `var('account')`) nên tài khoản khác thiếu ảnh; (4) cả lượt creative retry chung, một lỗi làm mất mọi dòng | So khoá join ảnh bìa với field thật của ad (Postman `ad/get/` xem `video_id`, `tiktok_item_id`, `identity_type`); tìm extract creative lấy cả thư viện thay vì theo ID của ad; tìm `pd.concat(` không kiểm tra danh sách rỗng; tìm bảng raw join bằng `var('account')` | `extract_ad_metadata` lấy thêm `identity_type`, `identity_id`, `tiktok_item_id`; `extract_ad_creative` viết lại theo ad: `identity/get/` 1 lần lấy `identity_authorized_bc_id`, `identity/video/info/` từng bài (query string, bài trùng gọi một lần) lấy `poster_url`; trả ID lỗi tạm thời qua `df.attrs` như L02; bài lỗi vĩnh viễn, ad không có bài thì ⚠️ bỏ qua. Raw `ad_creative` đổi grain sang ad, khoá `advertiser_id`, `ad_id`; DAG retry chỉ ad lỗi, creative rỗng thì ⚠️ đi tiếp; thêm `stg_ad_creative` gộp mọi tài khoản theo khuôn `etl-facebook-ads`, `int_ad_insights` join theo `ad_id`, `video_id` lấy từ ad metadata. Cột mart giữ nguyên. Phải xoá bảng raw `ad_creative`, `ad_metadata` cũ trước khi chạy (schema đổi). Kiểm thử: 35 tình huống extract với response giả, 6 tình huống DAG, DuckDB cho `int_ad_insights` (2 tài khoản), `dbt parse`; chạy thử chỉ đọc với API thật 15/15 ad có ảnh |
+| L09 | Chưa phát hành | **`result` cấp ad mất nhãn** (phát hiện khi làm L08). Mart gắn nhãn `result` cấp ad bằng `optimization_event` của `ad/get/`, nhưng field này chỉ là sự kiện chuyển đổi: rỗng với mục tiêu `REACH`, `FOLLOWERS` và với mọi ad Smart+. Ngày 2026-12-16: 351/707 ad rỗng (274 Smart+, 78 Manual), không biết `result` là loại kết quả gì | Đếm giá trị rỗng của cột nhãn `result` theo loại campaign; so với `optimization_goal` của `adgroup/get/` | `extract_ad_metadata` gọi `adgroup/get/` theo lô 100 ID lấy `optimization_goal` (adgroup nào cũng có, kể cả Smart+); lô lỗi tạm thời thì ad của lô đó sang lần sau, lỗi vĩnh viễn thì để trống kèm ⚠️. Thêm cột `optimization_goal` vào ad metadata, `stg_ad_metadata`, `int_ad_insights`, mart ad; giữ `optimization_event`. Thêm cột mart là thay đổi tính năng. Kiểm thử: lô 250 adgroup chia 3 lần gọi, lỗi tạm thời, 429, lỗi vĩnh viễn, token hết hạn; cột cũ giống bản trước |
+| L10 | Chưa phát hành | **`result_type` cấp campaign sai** (D9). Campaign metadata lấy field `objective` của `campaign/get/`, field cũ luôn trả `LANDING_PAGE` (125/125 campaign ngày 2026-12-16), trong khi campaign thật là `VIDEO_VIEWS`, `REACH`, `TRAFFIC`: dashboard hiển thị mọi campaign là landing page | So giá trị field mục tiêu của API với Ads Manager; `select distinct` cột nhãn trên bảng metadata thấy chỉ một giá trị | `campaign/get/` lấy `objective_type`; raw đổi cột `result_type` thành `objective_type` (transform bỏ `rename`). Thêm `optimization_goal` cho campaign: `adgroup/get/` theo lô 100 campaign, phân trang; lô lỗi tạm thời thì campaign của lô sang lần sau, 429 thì hoãn mọi lô còn lại, lỗi vĩnh viễn thì để trống kèm ⚠️, campaign nhiều goal thì để trống kèm ⚠️. Kiểm thử: 23 tình huống response giả; API thật 16/16 campaign có `objective_type`, `optimization_goal` |
+| L11 | Chưa phát hành | **`result` cấp campaign luôn bằng 0** (D14). Báo cáo `AUCTION_CAMPAIGN` trả `result`, `cost_per_result`, `result_rate`, `real_time_result` bằng 0 cho mọi campaign, nên mart campaign không có số kết quả | So tổng `result` cấp campaign với tổng cấp ad theo campaign × ngày | `extract_campaign_insights` gọi thêm báo cáo `AUCTION_ADGROUP` (metrics `result`, `campaign_id`), phân trang, cộng `result` theo campaign × ngày rồi ghi đè `result`; campaign không có adgroup thì 0; lỗi gắn cờ như lời gọi chính. Các metric khác không đổi. Kiểm thử: 18 tình huống response giả; API thật 16/16 campaign khớp tổng cấp ad |
+| L12 | Chưa phát hành | **`result` REACH không cộng được và mart thiếu metric mua, nhắn tin.** (1) `result` của mục tiêu `REACH` là reach đã khử trùng: cộng qua ngày hoặc qua ad ra số sai; (2) mart ad không có `result_type`, mart campaign không có `optimization_goal`; (3) 4 metric mua, nhắn tin chỉ có ở raw | Tìm metric khử trùng (reach) bị `sum` ở dashboard; so cột raw và mart | `int_*` dùng `case`: `optimization_goal = 'REACH'` thì `result` = `impressions`, `result_type` = `IMPRESSIONS`, còn lại `result_type` = `optimization_goal`. Thêm `result_type` vào mart ad, `optimization_goal` vào mart campaign; 4 metric lên `stg` (ép `INT64`), `int`, mart; `complete_payment` chỉ ở raw (người dùng chốt). Thêm cột mart là thay đổi tính năng; phải xoá dataset raw và mart rồi backfill (schema đổi). Kiểm thử: DuckDB 9 tình huống cho `int_*` và mart, `dbt parse` |
+| L13 | Chưa phát hành | **`ad_name` không phải tên ad trên Ads Manager.** Với ad Upgraded Smart+, `ad/get/` trả tên creative TikTok tự ghép (caption bài TikTok + `_` + tên ad Smart+), còn Ads Manager hiển thị tên ad Smart+ (`smart_plus/ad/get/`, chỉ đọc query string). Ngày 2026-12-16: 39/39 ad có chi tiêu là Smart+, 0/39 `ad_name` khớp Ads Manager; 31/39 tên ad Smart+ là dãy số trùng `tiktok_item_id` (ad không được đặt tên) | So `ad_name` của API với Ads Manager theo loại campaign; với Smart+ so `ad/get/` với `smart_plus/ad/get/` | `extract_ad_metadata` lấy thêm `smart_plus_ad_id` (không lên DataFrame), gọi `smart_plus/ad/get/` bằng query string theo lô 100 rồi ghi `ad_name` cho ad Smart+; ad không phải Smart+ giữ tên của `ad/get/`. Lô lỗi tạm thời thì ad của lô sang lần sau, 429 hoãn mọi lô còn lại, lỗi vĩnh viễn hoặc tên rỗng thì `ad_name` để trống kèm ⚠️ (không dùng tên tự ghép), token hết hạn thì dừng. `ad_name` bỏ khỏi `required_cols` của transform; `stg_ad_metadata` `qualify` theo `operation_status, adgroup_id`. Cột mart không đổi, chỉ đổi giá trị. Đã cân nhắc bỏ hẳn `ad_name`, người dùng chốt giữ vì cần tên ad. Kiểm thử: 20 tình huống response giả, `dbt parse`; API thật 39/39 ad có tên Smart+ |
+| L14 | Chưa phát hành | **Kiểu `spend` có thể lệch giữa các bảng tháng và mart không có đơn vị tiền** (D10). Transform chỉ `to_numeric(...).fillna(0)`: một ngày có giá trị lẻ hoặc `-` (vd. `onsite_shopping`) thì cột thành `float64`, plugin suy schema theo ngày đầu tạo bảng tháng nên kiểu có thể lệch giữa các tháng; `spend` `INT64` không giữ được phần lẻ nếu sau này có tài khoản USD, và mart không ghi đơn vị tiền | So kiểu cột metric giữa các bảng raw cùng loại (`INFORMATION_SCHEMA.COLUMNS`); tìm transform không ép kiểu cố định sau `to_numeric`; tìm mart có tiền mà không có cột đơn vị | Hai file `transform_*_insights.py` ép `spend` thành `float64`, metric đếm thành `int64` (làm tròn); `stg_*_insights` `cast(spend as float64)`. `extract_*_metadata` lấy `currency` từ `advertiser/info/` sẵn có (không thêm lời gọi), ghi vào `campaign_metadata`, `ad_metadata`; `stg_*_metadata`, `int_*`, cả hai mart thêm `currency` cạnh `spend`. Đổi kiểu `spend` mart sang `FLOAT64` và thêm cột là thay đổi data contract (người dùng duyệt). Kiểm thử: chạy trọn 2 DAG với API giả 14/14; API thật `spend` `float64`, metric đếm `int64`, `currency` `VND`, tổng `spend` campaign = ad |
 
 ## Sửa trình bày và chính tả (không đổi logic)
 
@@ -570,6 +600,7 @@ Rà soát lần đầu theo Phần 1, Phần 2 và bảng tham chiếu `etl-face
 | T02 | Chưa phát hành | Bỏ 256 dòng có khoảng trắng cuối dòng ở 27 file `.py`, `.sql` (V11); căn `)` thẳng lề dòng mở ở 12 chỗ (`backfill/*`, `load_*`, `transform_*`, `_ad_creative_direction`); bỏ dòng trống trước `)`; thêm dấu phẩy cuối ở danh sách, tham số nhiều dòng. Chứng minh: AST mọi file `.py` giống bản trước, chỉ khác một dấu cách cuối dòng trong docstring | Đối chiếu mục Cách dòng, Thụt lề của Phần 1; `grep -c "[[:space:]]$"`; so dòng `)` với dòng mở; dấu phẩy sau comprehension (`for x in [...]`) là lỗi cú pháp, không thêm |
 | T03 | Chưa phát hành | Sửa `parents[...]` ở 19 file (V4): `[0]` cho `main.py`, `[1]` cho `etl/`, `dags/`, `dbt/run.py`; trước đó chạy riêng file `load_*`, `dags/*` từ thư mục khác báo `ModuleNotFoundError`. Thêm `from e` cho 15 lệnh `raise` trong `except` ở `main.py` và 3 file backfill (V5), đổi `except ValueError:` thành `except ValueError as e:`; sửa câu `due to.` thành `due to {e}.`. Thêm `df = df.copy()` ở 2 file transform insights (V7). Chứng minh: lỗi Secret Manager giả có `__cause__` là lỗi gốc; DataFrame đầu vào không bị sửa, kết quả transform giống bản cũ | Tìm `parents[` và chạy riêng từng file từ thư mục khác; tìm `raise` trong `except` không có `from e` bằng AST; tìm `due to."`; tìm file `transform_*` không có `df.copy()` |
 | T04 | Chưa phát hành | Khối `except` insights ở 2 file `_dags_*_insights.py` (V6): chuyển ⚠️ xuống sau 2 lệnh `raise`, bỏ chữ `retryable error` in cả khi lỗi không retry; đổi `extraction` thành `processing`, ghi `advertiser_id`. Thêm `-> None` cho 8 hàm, viết lại docstring 22 hàm đúng 5 ý 3–6 từ theo code hiện tại, `Returns:` theo khuôn Phần 1 (V8). Sửa câu log (V9): ❌ cho MODE sai, `Initializing`, `Trigger to` thay `Triggering to`, log transform campaign ghi `ad insights`, log transform ad metadata ghi `campaign metadata`, docstring `adset`; `dbt/run.py` tách lỗi mã trả về ra khỏi `try` để không bị bọc thành `Unexpected error`. Chứng minh: AST bỏ qua chuỗi chỉ đổi ở 3 file trên; DAG giả lập lỗi không retry, retry một lần, retry hết lượt cho cùng số lần gọi, thời gian chờ, số lần load như bản cũ | Trong DAG, tìm `print` nằm trước `raise` trong cùng `except`; tìm `def` không có `->`; đếm từ mỗi principle; tìm `Triggering to`, `Initialize .*\.\.\.`, `Unexpected error`; kiểm tra `raise` nằm trong `try` có `except Exception` bọc lại |
+| T05 | Chưa phát hành | Viết lại `README.md` và 7 file `docs/` theo code hiện tại (V12), dạng tài liệu kỹ thuật cho kỹ sư: bỏ mô tả sai (`has_more`, `data_level = advertiser \| campaign \| adgroup \| ad`, "initializes API client", `spend` `INT64`, `internalGoogleBigqueryLoader`, `secret_advertiser_name`, `--select tag:campaign`, tên repo `pipeline_recon_ads`, nhánh mẫu `current_branch`); thêm bảng endpoint, cách gửi tham số (JSON body / query string), bảng lỗi, luồng DAG và retry, schema raw và mart, quy tắc REACH, cách đọc mart, quyền app TikTok và IAM. Không đổi code | So từng câu trong `docs/`, README với code: tên hàm, endpoint, khoá, kiểu cột, selector dbt, tên secret, tên nhánh |
 
 ## Đã xem xét, không sửa
 
@@ -579,6 +610,9 @@ Rà soát lần đầu theo Phần 1, Phần 2 và bảng tham chiếu `etl-face
 | K02 | UPSERT = DELETE theo khoá rồi `WRITE_APPEND`, không trong một transaction | Chủ ý như `etl-facebook-ads`: `today` và `last3days` chạy lại thường xuyên nên tự bù số thiếu; plugin dùng chung giữa các repo |
 | K03 | `required_cols` trong `transform_ad_insights.py`, `transform_campaign_insights.py` chỉ có `stat_time_day` | Chủ ý như `etl-facebook-ads` (K01 bên đó): chỉ bắt buộc cột ngày; bắt buộc thêm metric có thể làm job dừng oan |
 | K04 | `dbt/profiles.yml` ghi cố định GCP project, không đọc env `PROJECT` | Chủ ý: repo chỉ phục vụ một project với naming convention thiết kế riêng. Đọc từ env là lựa chọn tốt, sẽ đề xuất riêng sau |
+| K05 | Raw thiếu ngày đầu vận hành: cấp ad không có `ad_m082026`, `ad_m092026`, thiếu 2026-07-25 → 2026-10-20; cả hai cấp thiếu 2026-07-01, 2026-11-01; bảng tháng cấp campaign được tạo muộn | Người dùng xác nhận do deploy repo muộn, không phải lỗi pipeline. Không cần sửa code; rà soát sau không ghi lại thành nợ |
+| K06 | Tập mã lỗi TikTok: `40100`, `40101` là token hết hạn; `40102`, `50000`, `50001` là retryable | Chưa có bằng chứng rõ về nghĩa thật (tài liệu chính thức không đọc được, nguồn bên thứ ba mâu thuẫn về `40100`); người dùng chốt giữ nguyên cho tới khi kiểm chứng được |
+| K07 | Làm mới `video_cover_url` mỗi lần chạy cho mọi ad có insights trong 14 ngày gần nhất, không phụ thuộc MODE | Người dùng chốt không làm: metadata và creative được cập nhật theo ad có insights trong khoảng ngày của lần chạy (`today`, `last3days`), cần giữ đồng bộ quy định fetch; làm mới cả khoảng dài mỗi ngày làm số lượt gọi API quá lớn. Ảnh lâu dài để phương án GCS ở mục 11 |
 
 ---
 
