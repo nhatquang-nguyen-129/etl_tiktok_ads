@@ -1,207 +1,98 @@
-# Data Build Tool for TikTok Ads
+# dbt for TikTok Ads
 
 ## Purpose
 
-- Use **dbt** to build TikTok Ads analytics-ready **materialized tables** in **Google BigQuery**
-
-- Used **dbt** only for **SQL transformations** and all ETL processes are handled upstream
-
-- Join TikTok Ads campaign insights fact tables with campaign metadata dim table
-
-- Join TikTok Ads ad insights fact tables with campaign metadata/ad metadata/ad creative dim tables
-
-- Define final analytical grain and manage model dependencies using `ref()`
+- Build analytics-ready mart tables in Google BigQuery from the raw tables written by the ETL
+- Use dbt only for SQL transformations; extraction and loading happen upstream in Python
+- Combine raw tables of **all accounts** of the company into shared mart tables
+- Join insights with metadata and creative, and define the final grain of each mart
 
 ---
 
-## Install for Windows
+## Project
 
-### Activate Python virtual environment
+| File | Content |
+|---|---|
+| `dbt/dbt_project.yml` | Project `pipeline_tiktok_ads`; `stg` and `int` are `ephemeral`, `mart` is `table` with tag `mart`; vars `company`, `department`, `account` read from env |
+| `dbt/profiles.yml` | BigQuery target with `method: oauth` (Application Default Credentials), dataset `{COMPANY}_dataset_tiktok_api_mart`, location `asia-southeast1`, 2 threads. The GCP project is fixed in this file on purpose and does not read `PROJECT` |
+| `dbt/run.py` | `dbt_tiktok_ads(google_cloud_project=..., select=...)` runs `dbt build --profiles-dir . --select <select> --no-write-json` in the `dbt/` folder and streams the output |
 
-- Create Python virtual environment if `venv\` folder not exists
-```bash
-python -m venv venv
-```
-
-- Activate Python virtual environment and check `(venv)` in the terminal
-```bash
-venv/scripts/activate
-```
+- The folder `dbt/` shadows the `dbt` Python package: call dbt only through the CLI, never `import dbt` in Python.
+- dbt creates the mart dataset if it does not exist.
 
 ---
 
-### Install dbt adapter for Google BigQuery
+## Models
 
-- Install dbt adapter for Google BigQuery using the terminal
-```bash
-pip install dbt-core dbt-bigquery
+```text
+stg (ephemeral) ─► int (ephemeral) ─► mart (table)
 ```
 
-- Verify installation and check installed dbt version
-```bash
-dbt --version
-```
+### Staging
+
+Each staging model lists matching raw tables through `INFORMATION_SCHEMA.TABLES` of `{COMPANY}_dataset_tiktok_api_raw` and unions them. `department` and `account` are parsed from the table name (`split(table_name, '_')` positions 3 and 4). When no table exists, the model returns an empty typed result.
+
+| Model | Raw tables | Notes |
+|---|---|---|
+| `stg_campaign_insights` | `%_campaign_m______` | `date` cast to `DATE`; `spend` cast to `FLOAT64`; 4 purchase and messaging metrics cast to `INT64` |
+| `stg_ad_insights` | `%_ad_m______` | Same as campaign |
+| `stg_campaign_metadata` | `%_campaign_metadata` | One row per `department`, `account`, `advertiser_id`, `campaign_id` via `qualify row_number()` (both sub-DAGs write this table) |
+| `stg_ad_metadata` | `%_ad_metadata` | One row per `department`, `account`, `advertiser_id`, `ad_id` via `qualify row_number()` |
+| `stg_ad_creative` | `%_ad_creative` | `video_cover_url` per ad |
+
+### Intermediate
+
+| Model | Joins |
+|---|---|
+| `int_campaign_insights` | `stg_campaign_insights` left join `stg_campaign_metadata` on `department`, `account`, `advertiser_id`, `campaign_id` |
+| `int_ad_insights` | `stg_ad_insights` left join `stg_ad_metadata` (on `ad_id`), `stg_campaign_metadata` (on `campaign_id` of ad metadata) and `stg_ad_creative` (on `ad_id`), all scoped by `department`, `account`, `advertiser_id` |
+
+Business rules applied in `int_*`:
+
+- **Status:** `operation_status` is mapped to 🟢 `ENABLE` / `AUDIT`, ⚪ `DISABLE` / `PAUSED`, 🔴 `REJECT` / `DELETE` / `INVALID` / `FROZEN`, ❓ anything else or missing metadata.
+- **Result:** `result_type` is the `optimization_goal`. When the goal is `REACH`, `result` is replaced by `impressions` and `result_type` is `IMPRESSIONS`, because reach is deduplicated and cannot be summed across days or ads. `optimization_goal` keeps the original value.
+
+### Mart
+
+Both marts are rebuilt in full on every run, partitioned by `date` and contain every account of the company.
+
+| | Campaign | Ad |
+|---|---|---|
+| Table | `{COMPANY}_table_tiktok_all_all_campaign_performance` | `{COMPANY}_table_tiktok_all_all_ad_performance` |
+| Model | `mart_campaign_insights` | `mart_ad_insights` |
+| Grain | day × campaign | day × ad |
+| Cluster | `advertiser_id`, `campaign_id` | `advertiser_id`, `ad_id` |
+| Time | `date`, `month` (`YYYY-MM`), `year` | Same |
+| Identity | `department`, `account`, `advertiser_id`, `campaign_id`, `campaign_name`, `campaign_status` | `department`, `account`, `advertiser_id`, `campaign_id`, `adgroup_id`, `ad_id`, `ad_name`, `ad_status`, `video_id`, `video_cover_url` |
+| Metrics | `impressions`, `clicks`, `spend`, `currency`, `result`, `result_type`, `optimization_goal`, `engaged_view_15s`, `purchase`, `onsite_total_purchase`, `onsite_shopping`, `offline_shopping_events`, `messaging_total_conversation_tiktok_direct_message` | Same, plus `optimization_event` |
+| From campaign name | `platform`, `objective`, `budget_group`, `region`, `category_level_1`, `optimization`, `track`, `pillar`, `group` | Same |
+| From adgroup name | – | `adgroup_name`, `location`, `gender`, `age`, `audience`, `format`, `strategy`, `angle`, `content`, `type` |
+
+Reading rules:
+
+- Do not add `result` across different `result_type` values.
+- Do not add `spend` across different `currency` values.
+- Campaign and ad marts carry the same spend at two levels; never add them together.
+- `video_cover_url` expires about 24 hours after extraction.
+- `complete_payment` is stored in raw tables only.
 
 ---
 
-## Install for MacOS
+## Run manually
 
-### Activate Python virtual environment
+Run from the repository root with Application Default Credentials.
 
-- Create Python virtual environment if `venv\` folder not exists
 ```bash
-python3.13 -m venv venv
-```
-
-- Activate Python virtual environment and check `(venv)` in the terminal
-```bash
-source venv/bin/activate
-```
-
----
-
-### Install dbt adapter for Google BigQuery
-
-- Install dbt adapter for Google BigQuery using the terminal
-```bash
-pip install dbt-core dbt-bigquery
-```
-
-- Verify installation and check installed dbt version
-```bash
-dbt --version
-```
-
----
-
-## Structure
-
-### Models folder
-
-- `models` is root folder for all dbt models and all logical separation by transformation stage
-
-- `models/stg` is the staging layer providing a clean abstraction over ETL output tables and materialized as `ephemeral` with example:
-```bash
-{{ config(
-    materialized='ephemeral',
-    tags=['stg', 'tiktok', 'campaign']
-) }}
-```
-
-- `models/int` is the intermediate layer with the responsibilty to combine staging models then join with dimensions and materialized as `ephemeral` with example:
-```bash
-{{ config(
-    materialized='ephemeral',
-    tags=['int', 'tiktok', 'campaign']
-) }}
-```
-
-- `models/mart` is the final materialization layer and materialized as `table` with example:
-```bash
-{{ config(
-    materialized='table',
-    tags=['mart', 'tiktok', 'campaign']
-) }}
-```
-
----
-
-### Config file
-
-- `dbt_project.yml` is a required file for all dbt project which contains project operation instructions
-
-- `profiles.yml` is a required file which contains the connection details for the data warehouse
-
----
-
-## Deployment
-
-### Manual Deployment for Windows
-
-- Complie only with no execution
-```bash
-dbt compile
-```
-
-- Run all models
-```bash
-dbt build
-```
-
-- Run only campaign insights
-```bash
-$env:PROJECT="your-gcp-project"
-$env:COMPANY="your-company-in-short"
-$env:DEPARTMENT="your-department"
-$env:ACCOUNT="your-account"
-
-dbt build `
-  --project-dir dbt `
-  --profiles-dir dbt `
-  --select tag:campaign
-```
-
-- Run only ad insights
-```bash
-$env:PROJECT="your-gcp-project"
-$env:COMPANY="your-company-in-short"
-$env:DEPARTMENT="your-department"
-$env:ACCOUNT="your-account"
-
-dbt build `
-  --project-dir dbt `
-  --profiles-dir dbt `
-  --select tag:ad
-```
-
----
-
-### Manual Deployment for MacOS
-
-- Complie only with no execution
-```bash
-dbt compile
-```
-
-- Run all models
-```bash
-dbt build
-```
-
-- Run only campaign insights
-```bash
-export PROJECT="your-gcp-project"
-export COMPANY="your-company-in-short"
+export COMPANY="your-company"
 export DEPARTMENT="your-department"
 export ACCOUNT="your-account"
 
-dbt build \
-  --project-dir dbt \
-  --profiles-dir dbt \
-  --select tag:campaign
+# Parse and compile without querying data
+dbt parse --project-dir dbt --profiles-dir dbt
+
+# Build one mart (same selectors as the DAGs)
+dbt build --project-dir dbt --profiles-dir dbt --select tag:mart,tag:campaign
+dbt build --project-dir dbt --profiles-dir dbt --select tag:mart,tag:ad
 ```
 
-- Run only ad insights
-```bash
-export PROJECT="your-gcp-project"
-export COMPANY="your-company-in-short"
-export DEPARTMENT="your-department"
-export ACCOUNT="your-account"
-
-dbt build \
-  --project-dir dbt \
-  --profiles-dir dbt \
-  --select tag:campaign
-```
-
----
-
-### Deployment with DAGs
-
-- Using Python `subprocess` to call dbt for each stream
-```bash
-dbt_tiktok_ads(
-    google_cloud_project=PROJECT,
-    select="campaign",
-)
-```
+On Windows PowerShell set variables with `$env:COMPANY="your-company"` and continue lines with a backtick. Installing dbt is covered in [requirements.md](requirements.md) (`dbt-core` and `dbt-bigquery` are pinned in `requirements/base.in`).
