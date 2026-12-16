@@ -14,7 +14,7 @@ def transform_campaign_metadata(
     Principles:
         1. Validate input DataFrame columns
         2. Copy input DataFrame safely
-        3. Rename objective to result_type
+        3. Add TikTok platform label
         4. Split campaign_name by pipe
         5. Fill missing parts with unknown
     ---
@@ -68,8 +68,6 @@ def transform_campaign_metadata(
     df = df.copy()
 
     df["platform"] = "TikTok"
-
-    df = df.rename(columns={"objective": "result_type"})
 
     df = df.assign(
         objective=df["campaign_name"].fillna("").str.split("|").str[0].fillna("unknown"),
