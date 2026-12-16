@@ -84,6 +84,9 @@ def transform_ad_insights(
 
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
+            # Fix metric types so every monthly table has the same schema
+            df[col] = df[col].astype("float64") if col == "spend" else df[col].round().astype("int64")
+
     # Parse date dimension
     if "stat_time_day" in df.columns:
 
