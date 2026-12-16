@@ -9,16 +9,17 @@ import pandas as pd
 def extract_ad_creative(
     access_token: str,
     advertiser_id: str,
+    ads: list[dict],
 ) -> pd.DataFrame:
     """
     Extract TikTok Ads ad creative
     ---
     Principles:
-        1. Request advertiser video library
-        2. Flag retryable API errors
-        3. Paginate until total_page reached
-        4. Keep video cover and preview
-        5. Return video records as DataFrame
+        1. Request identities once per call
+        2. Request post cover per item
+        3. Skip ads without valid post
+        4. Defer transiently failed ad_ids
+        5. Return rows with failed ad_ids
     ---
     Returns:
         1. pandas.DataFrame:
@@ -28,7 +29,6 @@ def extract_ad_creative(
     # Validate input
     headers = {
         "Access-Token": access_token,
-        "Content-Type": "application/json",
     }
 
     timeout = (
@@ -36,36 +36,271 @@ def extract_ad_creative(
         600,
     )
 
-    video_url = "https://business-api.tiktok.com/open_api/v1.3/file/video/ad/search/"
+    ad_creative_columns = [
+        "advertiser_id",
+        "ad_id",
+        "tiktok_item_id",
+        "video_cover_url",
+    ]
+
+    post_ads = [
+        ad
+        for ad in ads
+        if isinstance(ad.get("tiktok_item_id"), str)
+        and ad.get("tiktok_item_id")
+        and isinstance(ad.get("identity_id"), str)
+        and ad.get("identity_id")
+        and isinstance(ad.get("identity_type"), str)
+        and ad.get("identity_type")
+    ]
+
+    if len(post_ads) < len(ads):
+
+        print(
+            "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for "
+            f"{len(ads) - len(post_ads)}/{len(ads)} ad_id(s) due to missing TikTok post identity then these ad_id(s) will be skipped."
+        )
+
+    if not post_ads:
+
+        print(
+            "⚠️ [EXTRACT] No input ad_ids with TikTok post for TikTok Ads advertiser_id "
+            f"{advertiser_id} then extraction will be suspended."
+        )
+
+        df = pd.DataFrame(columns=ad_creative_columns)
+
+        df.attrs["failed_ad_ids"] = []
+
+        df.attrs["retryable"] = False
+
+        return df
+
+    # Make TikTok Ads API call for identity authorization
+    identity_url = "https://business-api.tiktok.com/open_api/v1.3/identity/get/"
+
+    params = {
+        "advertiser_id": advertiser_id,
+    }
+
+    try:
+
+        print(
+            "🔍 [EXTRACT] Extracting TikTok Ads identity list for advertiser_id "
+            f"{advertiser_id}..."
+        )
+
+        resp = requests.get(
+            identity_url,
+            headers=headers,
+            params=params,
+            timeout=timeout,
+        )
+
+        resp.raise_for_status()
+
+        data = resp.json()
+
+        if not isinstance(data, dict):
+
+            raise requests.exceptions.JSONDecodeError(
+                "Response body is not a JSON object",
+                resp.text,
+                0,
+            )
+
+        # Retryable request error
+    except (
+        requests.exceptions.Timeout,
+        requests.exceptions.ConnectionError,
+        requests.exceptions.ChunkedEncodingError,
+        requests.exceptions.JSONDecodeError,
+    ) as e:
+
+        print(
+            "⚠️ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+            f"{advertiser_id} due to request error "
+            f"{type(e).__name__} then this request is eligible to retry."
+        )
+
+        df = pd.DataFrame(columns=ad_creative_columns)
+
+        df.attrs["failed_ad_ids"] = [ad["ad_id"] for ad in post_ads]
+
+        df.attrs["retryable"] = True
+
+        return df
+
+    except requests.exceptions.HTTPError as e:
+
+        status = e.response.status_code if e.response is not None else None
+
+        # Retryable HTTP request error
+        if status is not None and (status >= 500 or status == 429):
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+                f"{advertiser_id} due to HTTP error "
+                f"{status} then this request is eligible to retry."
+            )
+
+            df = pd.DataFrame(columns=ad_creative_columns)
+
+            df.attrs["failed_ad_ids"] = [ad["ad_id"] for ad in post_ads]
+
+            df.attrs["retryable"] = True
+
+            return df
+
+        # Non-retryable HTTP request error
+        error = RuntimeError(
+            "❌ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+            f"{advertiser_id} due to HTTP error "
+            f"{status} then this request is not eligible to retry."
+        )
+
+        error.retryable = False
+
+        raise error from e
+
+        # Unknown non-retryable error
+    except Exception as e:
+
+        error = RuntimeError(
+            "❌ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+            f"{advertiser_id} due to "
+            f"{e}."
+        )
+
+        error.retryable = False
+
+        raise error from e
+
+    code = data.get("code")
+
+    message = data.get("message")
+
+    if code != 0:
+
+        # Expired token
+        if code in {
+            40100,
+            40101,
+        }:
+
+            error = RuntimeError(
+                "❌ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+                f"{advertiser_id} due to expired or invalid access token."
+            )
+
+            error.retryable = False
+
+            raise error
+
+        # Retryable API error
+        if code in {
+            40102,
+            50000,
+            50001,
+        }:
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+                f"{advertiser_id} due to API error "
+                f"{message} with error code "
+                f"{code} then this request is eligible to retry."
+            )
+
+            df = pd.DataFrame(columns=ad_creative_columns)
+
+            df.attrs["failed_ad_ids"] = [ad["ad_id"] for ad in post_ads]
+
+            df.attrs["retryable"] = True
+
+            return df
+
+        # Non-retryable API error
+        error = RuntimeError(
+            "❌ [EXTRACT] Failed to extract TikTok Ads identity list for advertiser_id "
+            f"{advertiser_id} due to API error "
+            f"{message} with error code "
+            f"{code} then this request is not eligible to retry."
+        )
+
+        error.retryable = False
+
+        raise error
+
+    identity_list = (data.get("data") or {}).get("identity_list") or []
+
+    authorized_bc_ids = {
+        identity.get("identity_id"): identity.get("identity_authorized_bc_id")
+        for identity in identity_list
+    }
+
+    print(
+        "✅ [EXTRACT] Successfully extracted TikTok Ads identity list with "
+        f"{len(identity_list)} identity(s) for advertiser_id "
+        f"{advertiser_id}."
+    )
+
+    # Make TikTok Ads API call for ad creative
+    EXTRACT_FAILED_LIMIT = 3
+
+    video_url = "https://business-api.tiktok.com/open_api/v1.3/identity/video/info/"
+
+    post_keys: list[tuple[str, str, str]] = []
+
+    post_ad_ids: dict[tuple[str, str, str], list[str]] = {}
+
+    for ad in post_ads:
+
+        post_key = (
+            ad["identity_type"],
+            ad["identity_id"],
+            ad["tiktok_item_id"],
+        )
+
+        if post_key not in post_ad_ids:
+
+            post_keys.append(post_key)
+
+            post_ad_ids[post_key] = []
+
+        post_ad_ids[post_key].append(ad["ad_id"])
 
     rows: list[dict] = []
 
-    page = 1
+    failed_post_keys: list[tuple[str, str, str]] = []
 
-    page_size = 100
-
-    pagination_continue = True
-
-    # Make TikTok Ads API call for ad creative
     print(
         "🔍 [EXTRACT] Extracting TikTok Ads ad creative for advertiser_id "
-        f"{advertiser_id}..."
+        f"{advertiser_id} with "
+        f"{len(post_keys)} TikTok post(s) of "
+        f"{len(post_ads)} ad_id(s)..."
     )
 
-    while pagination_continue:
+    for post_index, post_key in enumerate(post_keys):
 
-        payload = {
+        identity_type, identity_id, tiktok_item_id = post_key
+
+        params = {
             "advertiser_id": advertiser_id,
-            "page_size": page_size,
-            "page": page,
+            "identity_type": identity_type,
+            "identity_id": identity_id,
+            "item_id": tiktok_item_id,
         }
+
+        if identity_type == "BC_AUTH_TT":
+
+            params["identity_authorized_bc_id"] = authorized_bc_ids.get(identity_id)
 
         try:
 
             resp = requests.get(
                 video_url,
                 headers=headers,
-                json=payload,
+                params=params,
                 timeout=timeout,
             )
 
@@ -89,15 +324,26 @@ def extract_ad_creative(
             requests.exceptions.JSONDecodeError,
         ) as e:
 
-            error = RuntimeError(
-                "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for advertiser_id "
-                f"{advertiser_id} due to request error "
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                f"{tiktok_item_id} due to request error "
                 f"{type(e).__name__} then this request is eligible to retry."
             )
 
-            error.retryable = True
+            failed_post_keys.append(post_key)
 
-            raise error from e
+            if len(failed_post_keys) >= EXTRACT_FAILED_LIMIT:
+
+                print(
+                    "⚠️ [EXTRACT] Deferring "
+                    f"{len(post_keys) - post_index - 1} remaining TikTok post(s) of TikTok Ads ad creative to next attempt..."
+                )
+
+                failed_post_keys = post_keys[post_index + 1:] + failed_post_keys
+
+                break
+
+            continue
 
         except requests.exceptions.HTTPError as e:
 
@@ -106,39 +352,46 @@ def extract_ad_creative(
         # Retryable HTTP request error
             if status is not None and (status >= 500 or status == 429):
 
-                error = RuntimeError(
-                    "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for advertiser_id "
-                    f"{advertiser_id} due to HTTP error "
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                    f"{tiktok_item_id} due to HTTP error "
                     f"{status} then this request is eligible to retry."
                 )
 
-                error.retryable = True
+                failed_post_keys.append(post_key)
 
-                raise error from e
+                if status == 429 or len(failed_post_keys) >= EXTRACT_FAILED_LIMIT:
+
+                    print(
+                        "⚠️ [EXTRACT] Deferring "
+                        f"{len(post_keys) - post_index - 1} remaining TikTok post(s) of TikTok Ads ad creative to next attempt..."
+                    )
+
+                    failed_post_keys = post_keys[post_index + 1:] + failed_post_keys
+
+                    break
+
+                continue
 
         # Non-retryable HTTP request error
-            error = RuntimeError(
-                "❌ [EXTRACT] Failed to extract TikTok Ads ad creative for advertiser_id "
-                f"{advertiser_id} due to HTTP error "
-                f"{status} then this request is not eligible to retry."
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                f"{tiktok_item_id} due to HTTP error "
+                f"{status} then this TikTok post will be skipped."
             )
 
-            error.retryable = False
-
-            raise error from e
+            continue
 
         # Unknown non-retryable error
         except Exception as e:
 
-            error = RuntimeError(
-                "❌ [EXTRACT] Failed to extract TikTok Ads ad creative for advertiser_id "
-                f"{advertiser_id} due to "
-                f"{e}."
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                f"{tiktok_item_id} due to "
+                f"{type(e).__name__} then this TikTok post will be skipped."
             )
 
-            error.retryable = False
-
-            raise error from e
+            continue
 
         code = data.get("code")
 
@@ -168,59 +421,92 @@ def extract_ad_creative(
                 50001,
             }:
 
-                error = RuntimeError(
-                    "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for advertiser_id "
-                    f"{advertiser_id} due to API error "
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                    f"{tiktok_item_id} due to API error "
                     f"{message} with error code "
                     f"{code} then this request is eligible to retry."
                 )
 
-                error.retryable = True
+                failed_post_keys.append(post_key)
 
-                raise error
+                if len(failed_post_keys) >= EXTRACT_FAILED_LIMIT:
+
+                    print(
+                        "⚠️ [EXTRACT] Deferring "
+                        f"{len(post_keys) - post_index - 1} remaining TikTok post(s) of TikTok Ads ad creative to next attempt..."
+                    )
+
+                    failed_post_keys = post_keys[post_index + 1:] + failed_post_keys
+
+                    break
+
+                continue
 
         # Non-retryable API error
-            error = RuntimeError(
-                "❌ [EXTRACT] Failed to extract TikTok Ads ad creative for advertiser_id "
-                f"{advertiser_id} due to API error "
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                f"{tiktok_item_id} due to API error "
                 f"{message} with error code "
-                f"{code} then this request is not eligible to retry."
+                f"{code} then this TikTok post will be skipped."
             )
 
-            error.retryable = False
+            continue
 
-            raise error
+        video_detail = (data.get("data") or {}).get("video_detail") or {}
 
-        block = data.get("data") or {}
+        video_cover_url = (video_detail.get("video_info") or {}).get("poster_url")
 
-        batch = block.get("list") or []
+        if not video_cover_url:
 
-        for record in batch:
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads ad creative for tiktok_item_id "
+                f"{tiktok_item_id} due to empty poster_url then this TikTok post will be skipped."
+            )
+
+            continue
+
+        for ad_id in post_ad_ids[post_key]:
 
             rows.append(
                 {
                     "advertiser_id": advertiser_id,
-                    "video_id": record.get("video_id"),
-                    "video_cover_url": record.get("video_cover_url"),
-                    "preview_url": record.get("preview_url"),
-                    "create_time": record.get("create_time"),
+                    "ad_id": ad_id,
+                    "tiktok_item_id": tiktok_item_id,
+                    "video_cover_url": video_cover_url,
                 },
             )
 
-        page_info = block.get("page_info") or {}
+    failed_ad_ids = [
+        ad_id
+        for post_key in failed_post_keys
+        for ad_id in post_ad_ids[post_key]
+    ]
 
-        total_page = page_info.get("total_page") or 1
-
-        page += 1
-
-        pagination_continue = page <= total_page
-
-    df = pd.DataFrame(rows)
-
-    print(
-        "✅ [EXTRACT] Successfully extracted TikTok Ads ad creative with "
-        f"{len(df)} row(s) for advertiser_id "
-        f"{advertiser_id}."
+    df = pd.DataFrame(
+        rows,
+        columns=ad_creative_columns,
     )
+
+    df.attrs["failed_ad_ids"] = failed_ad_ids
+
+    df.attrs["retryable"] = bool(failed_ad_ids)
+
+    if failed_ad_ids:
+
+        print(
+            "⚠️ [EXTRACT] Partially extracted TikTok Ads ad creative with "
+            f"{len(df)}/{len(post_ads)} row(s) for advertiser_id "
+            f"{advertiser_id} and "
+            f"{len(failed_ad_ids)} ad_id(s) eligible to retry."
+        )
+
+    else:
+
+        print(
+            "✅ [EXTRACT] Successfully extracted TikTok Ads ad creative with "
+            f"{len(df)}/{len(post_ads)} row(s) for advertiser_id "
+            f"{advertiser_id}."
+        )
 
     return df

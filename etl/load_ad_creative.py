@@ -17,7 +17,7 @@ def load_ad_creative(
     ---
     Principles:
         1. Skip empty input DataFrame
-        2. Set advertiser_id and video_id as key(s)
+        2. Set advertiser_id and ad_id as key(s)
         3. Set cluster without partition
         4. Initialize Google BigQuery loader
         5. Upsert DataFrame into table
@@ -48,10 +48,10 @@ def load_ad_creative(
         mode="upsert",
         keys=[
             "advertiser_id",
-            "video_id",
+            "ad_id",
         ],
         partition=None,
         cluster=[
-            "video_id"
+            "ad_id"
         ],
     )

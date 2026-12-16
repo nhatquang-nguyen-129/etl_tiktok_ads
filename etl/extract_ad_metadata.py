@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
+import json
 import requests
 import pandas as pd
 
@@ -17,8 +18,8 @@ def extract_ad_metadata(
     Principles:
         1. Request advertiser name once
         2. Request metadata per ad_id
-        3. Skip permanently failed ad_ids
-        4. Defer transiently failed ad_ids
+        3. Request adgroup goals in batches
+        4. Request Smart+ ad names in batches
         5. Return rows with failed ad_ids
     ---
     Returns:
@@ -40,6 +41,7 @@ def extract_ad_metadata(
     ad_metadata_columns = [
         "advertiser_id",
         "advertiser_name",
+        "currency",
         "ad_id",
         "ad_name",
         "adgroup_id",
@@ -50,7 +52,11 @@ def extract_ad_metadata(
         "create_time",
         "ad_format",
         "optimization_event",
+        "optimization_goal",
         "video_id",
+        "identity_type",
+        "identity_id",
+        "tiktok_item_id",
     ]
 
     if not ad_ids:
@@ -225,6 +231,8 @@ def extract_ad_metadata(
 
     advertiser_name = advertiser_list[0].get("name") if advertiser_list else None
 
+    currency = advertiser_list[0].get("currency") if advertiser_list else None
+
     if advertiser_name is None:
 
         print(
@@ -236,7 +244,8 @@ def extract_ad_metadata(
 
         print(
             "✅ [EXTRACT] Successfully extracted TikTok Ads advertiser_name "
-            f"{advertiser_name} for advertiser_id "
+            f"{advertiser_name} with currency "
+            f"{currency} for advertiser_id "
             f"{advertiser_id}."
         )
 
@@ -257,6 +266,10 @@ def extract_ad_metadata(
         "ad_format",
         "optimization_event",
         "video_id",
+        "identity_type",
+        "identity_id",
+        "tiktok_item_id",
+        "smart_plus_ad_id",
     ]
 
     rows: list[dict] = []
@@ -447,8 +460,9 @@ def extract_ad_metadata(
                 {
                     "advertiser_id": advertiser_id,
                     "advertiser_name": advertiser_name,
+                    "currency": currency,
                     "ad_id": ad.get("ad_id"),
-                    "ad_name": ad.get("ad_name"),
+                    "ad_name": None if ad.get("smart_plus_ad_id") else ad.get("ad_name"),
                     "adgroup_id": ad.get("adgroup_id"),
                     "adgroup_name": ad.get("adgroup_name"),
                     "campaign_id": ad.get("campaign_id"),
@@ -457,9 +471,447 @@ def extract_ad_metadata(
                     "create_time": ad.get("create_time"),
                     "ad_format": ad.get("ad_format"),
                     "optimization_event": ad.get("optimization_event"),
+                    "optimization_goal": None,
                     "video_id": ad.get("video_id"),
+                    "identity_type": ad.get("identity_type"),
+                    "identity_id": ad.get("identity_id"),
+                    "tiktok_item_id": ad.get("tiktok_item_id"),
+                    "smart_plus_ad_id": ad.get("smart_plus_ad_id"),
                 },
             )
+
+    # Make TikTok Ads API call for adgroup optimization_goal
+    adgroup_url = "https://business-api.tiktok.com/open_api/v1.3/adgroup/get/"
+
+    adgroup_fields = [
+        "adgroup_id",
+        "optimization_goal",
+    ]
+
+    adgroup_batch_size = 100
+
+    adgroup_ids = sorted(
+        {
+            row["adgroup_id"]
+            for row in rows
+            if row["adgroup_id"]
+        }
+    )
+
+    adgroup_batches = [
+        adgroup_ids[i:i + adgroup_batch_size]
+        for i in range(0, len(adgroup_ids), adgroup_batch_size)
+    ]
+
+    optimization_goals: dict[str, str] = {}
+
+    failed_adgroup_ids: list[str] = []
+
+    print(
+        "🔍 [EXTRACT] Extracting TikTok Ads adgroup optimization_goal for advertiser_id "
+        f"{advertiser_id} with "
+        f"{len(adgroup_ids)} adgroup_id(s) in "
+        f"{len(adgroup_batches)} batch(es)..."
+    )
+
+    for batch_index, adgroup_batch in enumerate(adgroup_batches):
+
+        try:
+
+            payload = {
+                "advertiser_id": advertiser_id,
+                "filtering": {"adgroup_ids": adgroup_batch},
+                "fields": adgroup_fields,
+                "page_size": adgroup_batch_size,
+            }
+
+            resp = requests.get(
+                adgroup_url,
+                headers=headers,
+                json=payload,
+                timeout=timeout,
+            )
+
+            resp.raise_for_status()
+
+            data = resp.json()
+
+            if not isinstance(data, dict):
+
+                raise requests.exceptions.JSONDecodeError(
+                    "Response body is not a JSON object",
+                    resp.text,
+                    0,
+                )
+
+        # Retryable request error
+        except (
+            requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError,
+            requests.exceptions.ChunkedEncodingError,
+            requests.exceptions.JSONDecodeError,
+        ) as e:
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for "
+                f"{len(adgroup_batch)} adgroup_id(s) due to request error "
+                f"{type(e).__name__} then this request is eligible to retry."
+            )
+
+            failed_adgroup_ids.extend(adgroup_batch)
+
+            continue
+
+        except requests.exceptions.HTTPError as e:
+
+            status = e.response.status_code if e.response is not None else None
+
+        # Retryable HTTP request error
+            if status is not None and (status >= 500 or status == 429):
+
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for "
+                    f"{len(adgroup_batch)} adgroup_id(s) due to HTTP error "
+                    f"{status} then this request is eligible to retry."
+                )
+
+                if status == 429:
+
+                    failed_adgroup_ids.extend(
+                        adgroup_id
+                        for remaining_batch in adgroup_batches[batch_index:]
+                        for adgroup_id in remaining_batch
+                    )
+
+                    break
+
+                failed_adgroup_ids.extend(adgroup_batch)
+
+                continue
+
+        # Non-retryable HTTP request error
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for "
+                f"{len(adgroup_batch)} adgroup_id(s) due to HTTP error "
+                f"{status} then optimization_goal will be empty."
+            )
+
+            continue
+
+        # Unknown non-retryable error
+        except Exception as e:
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for "
+                f"{len(adgroup_batch)} adgroup_id(s) due to "
+                f"{type(e).__name__} then optimization_goal will be empty."
+            )
+
+            continue
+
+        code = data.get("code")
+
+        message = data.get("message")
+
+        if code != 0:
+
+        # Expired token
+            if code in {
+                40100,
+                40101,
+            }:
+
+                error = RuntimeError(
+                    "❌ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for advertiser_id "
+                    f"{advertiser_id} due to expired or invalid access token."
+                )
+
+                error.retryable = False
+
+                raise error
+
+        # Retryable API error
+            if code in {
+                40102,
+                50000,
+                50001,
+            }:
+
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for "
+                    f"{len(adgroup_batch)} adgroup_id(s) due to API error "
+                    f"{message} with error code "
+                    f"{code} then this request is eligible to retry."
+                )
+
+                failed_adgroup_ids.extend(adgroup_batch)
+
+                continue
+
+        # Non-retryable API error
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads adgroup optimization_goal for "
+                f"{len(adgroup_batch)} adgroup_id(s) due to API error "
+                f"{message} with error code "
+                f"{code} then optimization_goal will be empty."
+            )
+
+            continue
+
+        block = data.get("data") or {}
+
+        for adgroup in block.get("list") or []:
+
+            optimization_goals[adgroup.get("adgroup_id")] = adgroup.get("optimization_goal")
+
+    for row in rows:
+
+        row["optimization_goal"] = optimization_goals.get(row["adgroup_id"])
+
+    if failed_adgroup_ids:
+
+        deferred_ad_ids = [
+            row["ad_id"]
+            for row in rows
+            if row["adgroup_id"] in set(failed_adgroup_ids)
+        ]
+
+        rows = [
+            row
+            for row in rows
+            if row["adgroup_id"] not in set(failed_adgroup_ids)
+        ]
+
+        failed_ad_ids = failed_ad_ids + deferred_ad_ids
+
+        print(
+            "⚠️ [EXTRACT] Deferring "
+            f"{len(deferred_ad_ids)} ad_id(s) of TikTok Ads ad metadata to next attempt due to missing adgroup optimization_goal..."
+        )
+
+    else:
+
+        print(
+            "✅ [EXTRACT] Successfully extracted TikTok Ads adgroup optimization_goal for "
+            f"{len(optimization_goals)}/{len(adgroup_ids)} adgroup_id(s) for advertiser_id "
+            f"{advertiser_id}."
+        )
+
+    # Make TikTok Ads API call for Smart+ ad_name
+    smart_plus_url = "https://business-api.tiktok.com/open_api/v1.3/smart_plus/ad/get/"
+
+    smart_plus_batch_size = 100
+
+    smart_plus_ad_ids = sorted(
+        {
+            str(row["smart_plus_ad_id"])
+            for row in rows
+            if row["smart_plus_ad_id"]
+        }
+    )
+
+    smart_plus_batches = [
+        smart_plus_ad_ids[i:i + smart_plus_batch_size]
+        for i in range(0, len(smart_plus_ad_ids), smart_plus_batch_size)
+    ]
+
+    smart_plus_ad_names: dict[str, str] = {}
+
+    failed_smart_plus_ad_ids: list[str] = []
+
+    print(
+        "🔍 [EXTRACT] Extracting TikTok Ads Smart+ ad_name for advertiser_id "
+        f"{advertiser_id} with "
+        f"{len(smart_plus_ad_ids)} smart_plus_ad_id(s) in "
+        f"{len(smart_plus_batches)} batch(es)..."
+    )
+
+    for batch_index, smart_plus_batch in enumerate(smart_plus_batches):
+
+        try:
+
+            params = {
+                "advertiser_id": advertiser_id,
+                "filtering": json.dumps({"smart_plus_ad_ids": smart_plus_batch}),
+                "page_size": smart_plus_batch_size,
+            }
+
+            resp = requests.get(
+                smart_plus_url,
+                headers=headers,
+                params=params,
+                timeout=timeout,
+            )
+
+            resp.raise_for_status()
+
+            data = resp.json()
+
+            if not isinstance(data, dict):
+
+                raise requests.exceptions.JSONDecodeError(
+                    "Response body is not a JSON object",
+                    resp.text,
+                    0,
+                )
+
+        # Retryable request error
+        except (
+            requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError,
+            requests.exceptions.ChunkedEncodingError,
+            requests.exceptions.JSONDecodeError,
+        ) as e:
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for "
+                f"{len(smart_plus_batch)} smart_plus_ad_id(s) due to request error "
+                f"{type(e).__name__} then this request is eligible to retry."
+            )
+
+            failed_smart_plus_ad_ids.extend(smart_plus_batch)
+
+            continue
+
+        except requests.exceptions.HTTPError as e:
+
+            status = e.response.status_code if e.response is not None else None
+
+        # Retryable HTTP request error
+            if status is not None and (status >= 500 or status == 429):
+
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for "
+                    f"{len(smart_plus_batch)} smart_plus_ad_id(s) due to HTTP error "
+                    f"{status} then this request is eligible to retry."
+                )
+
+                if status == 429:
+
+                    failed_smart_plus_ad_ids.extend(
+                        smart_plus_ad_id
+                        for remaining_batch in smart_plus_batches[batch_index:]
+                        for smart_plus_ad_id in remaining_batch
+                    )
+
+                    break
+
+                failed_smart_plus_ad_ids.extend(smart_plus_batch)
+
+                continue
+
+        # Non-retryable HTTP request error
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for "
+                f"{len(smart_plus_batch)} smart_plus_ad_id(s) due to HTTP error "
+                f"{status} then ad_name will be empty."
+            )
+
+            continue
+
+        # Unknown non-retryable error
+        except Exception as e:
+
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for "
+                f"{len(smart_plus_batch)} smart_plus_ad_id(s) due to "
+                f"{type(e).__name__} then ad_name will be empty."
+            )
+
+            continue
+
+        code = data.get("code")
+
+        message = data.get("message")
+
+        if code != 0:
+
+        # Expired token
+            if code in {
+                40100,
+                40101,
+            }:
+
+                error = RuntimeError(
+                    "❌ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for advertiser_id "
+                    f"{advertiser_id} due to expired or invalid access token."
+                )
+
+                error.retryable = False
+
+                raise error
+
+        # Retryable API error
+            if code in {
+                40102,
+                50000,
+                50001,
+            }:
+
+                print(
+                    "⚠️ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for "
+                    f"{len(smart_plus_batch)} smart_plus_ad_id(s) due to API error "
+                    f"{message} with error code "
+                    f"{code} then this request is eligible to retry."
+                )
+
+                failed_smart_plus_ad_ids.extend(smart_plus_batch)
+
+                continue
+
+        # Non-retryable API error
+            print(
+                "⚠️ [EXTRACT] Failed to extract TikTok Ads Smart+ ad_name for "
+                f"{len(smart_plus_batch)} smart_plus_ad_id(s) due to API error "
+                f"{message} with error code "
+                f"{code} then ad_name will be empty."
+            )
+
+            continue
+
+        block = data.get("data") or {}
+
+        for smart_plus_ad in block.get("list") or []:
+
+            if smart_plus_ad.get("ad_name"):
+
+                smart_plus_ad_names[str(smart_plus_ad.get("smart_plus_ad_id"))] = smart_plus_ad.get("ad_name")
+
+    # Use Smart+ ad_name because ad/get returns generated creative text for Smart+ ads
+    for row in rows:
+
+        if row["smart_plus_ad_id"]:
+
+            row["ad_name"] = smart_plus_ad_names.get(str(row["smart_plus_ad_id"]))
+
+    if failed_smart_plus_ad_ids:
+
+        deferred_ad_ids = [
+            row["ad_id"]
+            for row in rows
+            if row["smart_plus_ad_id"] and str(row["smart_plus_ad_id"]) in set(failed_smart_plus_ad_ids)
+        ]
+
+        rows = [
+            row
+            for row in rows
+            if not (row["smart_plus_ad_id"] and str(row["smart_plus_ad_id"]) in set(failed_smart_plus_ad_ids))
+        ]
+
+        failed_ad_ids = failed_ad_ids + deferred_ad_ids
+
+        print(
+            "⚠️ [EXTRACT] Deferring "
+            f"{len(deferred_ad_ids)} ad_id(s) of TikTok Ads ad metadata to next attempt due to missing Smart+ ad_name..."
+        )
+
+    else:
+
+        print(
+            "✅ [EXTRACT] Successfully extracted TikTok Ads Smart+ ad_name for "
+            f"{len(smart_plus_ad_names)}/{len(smart_plus_ad_ids)} smart_plus_ad_id(s) for advertiser_id "
+            f"{advertiser_id}."
+        )
 
     df = pd.DataFrame(
         rows,

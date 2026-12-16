@@ -43,7 +43,7 @@ def dags_ad_insights(
     Principles:
         1. Process ad insights by day
         2. Process ad metadata for ad_ids
-        3. Process advertiser video creatives
+        3. Process ad creative for ad_ids
         4. Process campaign metadata for campaign_ids
         5. Build ad mart with dbt
     ---
@@ -303,86 +303,114 @@ def dags_ad_insights(
     # ETL for TikTok Ads ad creative
     DAGS_CREATIVE_ATTEMPTS = 3
 
+    creative_cols = [
+        "ad_id",
+        "identity_type",
+        "identity_id",
+        "tiktok_item_id",
+    ]
+
+    total_creative_ads = (
+        df_ad_metadatas[creative_cols]
+        .astype(object)
+        .where(df_ad_metadatas[creative_cols].notna(), None)
+        .to_dict("records")
+    )
+
+    remaining_creative_ads = total_creative_ads
+
     dfs_ad_creative = []
 
     for attempt in range(1, DAGS_CREATIVE_ATTEMPTS + 1):
 
-    # Extract
+        # Extract
         print(
-            "🔄 [DAGS] Trigger to extract TikTok Ads ad creative for advertiser_id "
-            f"{advertiser_id} "
-            f"{attempt}/{DAGS_CREATIVE_ATTEMPTS} attempts..."
+            "🔄 [DAGS] Trigger to extract TikTok Ads ad creative for "
+            f"{len(remaining_creative_ads)} ad_id(s) with "
+            f"{attempt}/{DAGS_CREATIVE_ATTEMPTS} attempt(s)..."
         )
 
-        try:
+        df_ad_creative = extract_ad_creative(
+            access_token=access_token,
+            advertiser_id=advertiser_id,
+            ads=remaining_creative_ads,
+        )
 
-            df_ad_creative = extract_ad_creative(
-                access_token=access_token,
-                advertiser_id=advertiser_id,
-            )
+        if not df_ad_creative.empty:
 
-            if not df_ad_creative.empty:
+            dfs_ad_creative.append(df_ad_creative)
 
-                dfs_ad_creative.append(df_ad_creative)
+        failed_creative_ad_ids = df_ad_creative.attrs.get("failed_ad_ids", [])
+
+        if not failed_creative_ad_ids:
 
             break
 
-        except Exception as e:
-
-            retryable = getattr(e, "retryable", False)
+        if attempt == DAGS_CREATIVE_ATTEMPTS:
 
             print(
-                "⚠️ [DAGS] Failed to trigger TikTok Ads ad creative extraction for advertiser_id "
-                f"{advertiser_id} with "
-                f"{attempt}/{DAGS_CREATIVE_ATTEMPTS} attempts due to "
-                f"{e}."
+                "⚠️ [DAGS] Failed to trigger TikTok Ads ad creative extraction for "
+                f"{len(failed_creative_ad_ids)} ad_id(s) due to exceeded attempt limit then remaining ad_id(s) will be skipped."
             )
 
-            if not retryable:
+            break
 
-                raise RuntimeError(
-                    "❌ [DAGS] Failed to trigger TikTok Ads ad creative extraction due to non-retryable error then DAG execution will be suspended."
-                ) from e
+        remaining_creative_ads = [
+            ad
+            for ad in remaining_creative_ads
+            if ad["ad_id"] in set(failed_creative_ad_ids)
+        ]
 
-            if attempt == DAGS_CREATIVE_ATTEMPTS:
+        wait_to_retry = 60 + (attempt - 1) * 30
 
-                raise RuntimeError(
-                    "❌ [DAGS] Failed to trigger TikTok Ads ad creative extraction due to exceeded attempt limit then DAG execution will be suspended."
-                ) from e
+        print(
+            "🔄 [DAGS] Waiting "
+            f"{wait_to_retry} second(s) before retrying TikTok Ads ad creative extraction for "
+            f"{len(remaining_creative_ads)} ad_id(s) with "
+            f"{attempt}/{DAGS_CREATIVE_ATTEMPTS} attempt(s)..."
+        )
 
-            wait_to_retry = 60 + (attempt - 1) * 30
+        time.sleep(wait_to_retry)
 
-            print(
-                "🔄 [DAGS] Waiting "
-                f"{wait_to_retry} second(s) before retrying TikTok Ads API "
-                f"{attempt}/{DAGS_CREATIVE_ATTEMPTS} attempts..."
-            )
+    if not dfs_ad_creative:
 
-            time.sleep(wait_to_retry)
+        print(
+            "⚠️ [DAGS] No TikTok Ads ad creative extracted for advertiser_id "
+            f"{advertiser_id} with "
+            f"{len(total_creative_ads)} ad_id(s) then ad creative loading will be skipped."
+        )
 
-    df_ad_creatives = pd.concat(dfs_ad_creative, ignore_index=True)
+    else:
+
+        df_ad_creatives = pd.concat(dfs_ad_creative, ignore_index=True)
+
+        print(
+            "✅ [DAGS] Successfully triggered TikTok Ads ad creative extraction for "
+            f"{df_ad_creatives['ad_id'].nunique()}/{len(total_creative_ads)} ad_id(s) with "
+            f"{attempt}/{DAGS_CREATIVE_ATTEMPTS} attempts in total."
+        )
 
         # Transform
 
             # Nothing to transform with TikTok Ads ad creative
 
         # Load
-    _ad_creative_direction = (
-        f"{PROJECT}."
-        f"{COMPANY}_dataset_tiktok_api_raw."
-        f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_ad_creative"
-    )
+        _ad_creative_direction = (
+            f"{PROJECT}."
+            f"{COMPANY}_dataset_tiktok_api_raw."
+            f"{COMPANY}_table_tiktok_{DEPARTMENT}_{ACCOUNT}_ad_creative"
+        )
 
-    print(
-        "🔄 [DAGS] Trigger to load TikTok Ads ad creative for "
-        f"{len(df_ad_creatives)} row(s) to "
-        f"{_ad_creative_direction}..."
-    )
+        print(
+            "🔄 [DAGS] Trigger to load TikTok Ads ad creative for "
+            f"{len(df_ad_creatives)} row(s) to "
+            f"{_ad_creative_direction}..."
+        )
 
-    load_ad_creative(
-        df=df_ad_creatives,
-        direction=_ad_creative_direction,
-    )
+        load_ad_creative(
+            df=df_ad_creatives,
+            direction=_ad_creative_direction,
+        )
 
     # ETL for TikTok Ads campaign metadata
     DAGS_CAMPAIGN_ATTEMPTS = 3

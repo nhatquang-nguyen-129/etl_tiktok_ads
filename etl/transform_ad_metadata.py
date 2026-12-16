@@ -40,7 +40,6 @@ def transform_ad_metadata(
         "adgroup_id",
         "adgroup_name",
         "ad_id",
-        "ad_name",
     }
 
     actual_cols = {
