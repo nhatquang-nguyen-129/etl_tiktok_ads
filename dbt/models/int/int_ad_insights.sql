@@ -18,11 +18,25 @@ select
     insights.impressions,
     insights.clicks,
     insights.spend,
+    ad.currency,
 
-    insights.result,
+    -- REACH result is deduplicated so impressions are used as a summable result
+    case
+        when ad.optimization_goal = 'REACH' then insights.impressions
+        else insights.result
+    end as result,
+
+    case
+        when ad.optimization_goal = 'REACH' then 'IMPRESSIONS'
+        else ad.optimization_goal
+    end as result_type,
 
     insights.engaged_view_15s,
     insights.purchase,
+    insights.onsite_total_purchase,
+    insights.onsite_shopping,
+    insights.offline_shopping_events,
+    insights.messaging_total_conversation_tiktok_direct_message,
 
     case
         when ad.operation_status in (
@@ -49,6 +63,7 @@ select
     ad.adgroup_id,
     ad.adgroup_name,
     ad.optimization_event,
+    ad.optimization_goal,
     ad.location,
     ad.gender,
     ad.age,
@@ -71,7 +86,7 @@ select
     campaign.pillar,
     campaign.`group`,
 
-    creative.video_id,
+    ad.video_id,
     creative.video_cover_url
 
 from {{ ref('stg_ad_insights') }} insights
@@ -88,6 +103,8 @@ left join {{ ref('stg_campaign_metadata') }} campaign
    and ad.advertiser_id = campaign.advertiser_id
    and ad.campaign_id   = campaign.campaign_id
 
-left join `{{ target.project }}.{{ var('company') }}_dataset_tiktok_api_raw.{{ var('company') }}_table_tiktok_{{ var('department') }}_{{ var('account') }}_ad_creative` creative
-    on ad.advertiser_id = creative.advertiser_id
-   and ad.video_id      = creative.video_id
+left join {{ ref('stg_ad_creative') }} creative
+    on insights.department    = creative.department
+   and insights.account       = creative.account
+   and insights.advertiser_id = creative.advertiser_id
+   and insights.ad_id         = creative.ad_id

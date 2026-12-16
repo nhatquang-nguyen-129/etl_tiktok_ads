@@ -35,8 +35,10 @@ select
 
     cast(null as string) as campaign_name,
     cast(null as string) as advertiser_name,
+    cast(null as string) as currency,
     cast(null as string) as operation_status,
-    cast(null as string) as result_type,
+    cast(null as string) as objective_type,
+    cast(null as string) as optimization_goal,
 
     cast(null as string) as platform,
     cast(null as string) as objective,
@@ -67,8 +69,10 @@ select
 
     cast(campaign_name as string) as campaign_name,
     cast(advertiser_name as string) as advertiser_name,
+    cast(currency as string) as currency,
     cast(operation_status as string) as operation_status,
-    cast(result_type as string) as result_type,
+    cast(objective_type as string) as objective_type,
+    cast(optimization_goal as string) as optimization_goal,
 
     cast(platform as string) as platform,
     cast(objective as string) as objective,

@@ -32,10 +32,12 @@ select
 
     cast(null as string) as advertiser_id,
     cast(null as string) as ad_id,
-
     cast(null as string) as ad_name,
+    cast(null as string) as currency,
+
     cast(null as string) as operation_status,
     cast(null as string) as optimization_event,
+    cast(null as string) as optimization_goal,
     cast(null as string) as video_id,
 
     cast(null as string) as campaign_id,
@@ -68,10 +70,12 @@ select
 
     cast(advertiser_id as string) as advertiser_id,
     cast(ad_id as string) as ad_id,
-
     cast(ad_name as string) as ad_name,
+    cast(currency as string) as currency,
+
     cast(operation_status as string) as operation_status,
     cast(optimization_event as string) as optimization_event,
+    cast(optimization_goal as string) as optimization_goal,
     cast(video_id as string) as video_id,
 
     cast(campaign_id as string) as campaign_id,
@@ -99,7 +103,7 @@ where true
 -- Keep one row per ad so a duplicated metadata row never multiplies spend
 qualify row_number() over (
     partition by department, account, advertiser_id, ad_id
-    order by ad_name, operation_status
+    order by operation_status, adgroup_id
 ) = 1
 
 {% endif %}

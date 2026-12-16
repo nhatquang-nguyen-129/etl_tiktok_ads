@@ -31,11 +31,18 @@ select
     impressions,
     clicks,
     spend,
+    currency,
 
     result,
+    result_type,
     optimization_event,
+    optimization_goal,
     engaged_view_15s,
     purchase,
+    onsite_total_purchase,
+    onsite_shopping,
+    offline_shopping_events,
+    messaging_total_conversation_tiktok_direct_message,
 
     campaign_name,
     platform,
