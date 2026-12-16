@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[2]
+ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 import pandas as pd
@@ -12,14 +12,14 @@ def transform_campaign_metadata(
     Transform TikTok Ads campaign metadata
     ---
     Principles:
-        1. Validate input Dataframe
-        2. Validate required schema columns
-        3. Create copy to prevent side effects
-        4. Parse structured naming convention
-        5. Enrich Dataframe
+        1. Validate input DataFrame columns
+        2. Copy input DataFrame safely
+        3. Add TikTok platform label
+        4. Split campaign_name by pipe
+        5. Fill missing parts with unknown
     ---
     Returns:
-        1. DataFrame:
+        1. pandas.DataFrame:
             Enforced campaign metadata records
     """
 
@@ -38,9 +38,9 @@ def transform_campaign_metadata(
     required_cols = {
         "advertiser_id",
         "campaign_id",
-        "campaign_name"
-        }
-    
+        "campaign_name",
+    }
+
     actual_cols = {
         str(col).strip()
         for col in df.columns
@@ -66,14 +66,12 @@ def transform_campaign_metadata(
         )
 
     df = df.copy()
-    
+
     df["platform"] = "TikTok"
-    
-    df = df.rename(columns={"objective": "result_type"})
-    
+
     df = df.assign(
         objective=df["campaign_name"].fillna("").str.split("|").str[0].fillna("unknown"),
-        budget_group=df["campaign_name"].fillna("").str.split("|").str[1].fillna("unknown"),        
+        budget_group=df["campaign_name"].fillna("").str.split("|").str[1].fillna("unknown"),
         region=df["campaign_name"].fillna("").str.split("|").str[2].fillna("unknown"),
         category_level_1=df["campaign_name"].fillna("").str.split("|").str[3].fillna("unknown"),
         optimization=df["campaign_name"].fillna("").str.split("|").str[6].fillna("unknown"),

@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[2]
+ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 import pandas as pd
@@ -12,14 +12,14 @@ def transform_campaign_insights(
     Transform TikTok Ads campaign insights
     ---
     Principles:
-        1. Validate input
-        2. Parse actions
-        3. Resolve results
-        4. Normalize date dimension
-        5. Enforce numeric schema
+        1. Validate input DataFrame columns
+        2. Copy input DataFrame safely
+        3. Convert metrics to numeric
+        4. Derive date, year and month
+        5. Drop raw stat_time_day column
     ---
     Returns:
-        1. DataFrame:
+        1. pandas.DataFrame:
             Enforced campaign insights records
     """
 
@@ -63,10 +63,12 @@ def transform_campaign_insights(
             f"{sorted(missing_cols)}"
         )
 
+    df = df.copy()
+
     # Parse numeric metrics
     for col in [
-        "impressions", 
-        "clicks", 
+        "impressions",
+        "clicks",
         "spend",
         "result",
         "engaged_view_15s",
@@ -77,30 +79,33 @@ def transform_campaign_insights(
         "purchase",
         "messaging_total_conversation_tiktok_direct_message",
     ]:
-        
+
         if col in df.columns:
-        
+
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+            # Fix metric types so every monthly table has the same schema
+            df[col] = df[col].astype("float64") if col == "spend" else df[col].round().astype("int64")
 
     # Parse date dimension
     if "stat_time_day" in df.columns:
-        
+
         dt = pd.to_datetime(df["stat_time_day"], errors="coerce", utc=True)
-        
+
         df["date"] = dt.dt.floor("D")
-        
+
         df["year"] = dt.dt.year
-        
+
         df["month"] = dt.dt.strftime("%Y-%m")
 
     # Drop raw columns
     df = df.drop(
         columns=["stat_time_day"],
-        errors="ignore"
+        errors="ignore",
     )
 
     print(
-        "✅ [TRANSFORM] Successfully transformed TikTok Ads ad insights with "
+        "✅ [TRANSFORM] Successfully transformed TikTok Ads campaign insights with "
         f"{len(df)} row(s)."
     )
 

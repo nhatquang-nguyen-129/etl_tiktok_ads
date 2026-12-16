@@ -1,11 +1,11 @@
 import sys
 from pathlib import Path
-ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[2]
+ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 import pandas as pd
 
-from plugins.google_bigquery import internalGoogleBigqueryLoader
+from plugins.google_bigquery import InternalGoogleBigqueryLoader
 
 def load_campaign_metadata(
     *,
@@ -16,39 +16,39 @@ def load_campaign_metadata(
     Load TikTok Ads campaign metadata
     ---
     Principles:
-        1. Validate input DataFrame
-        2. Validate output direction for Google BigQuery
-        3. Set primary key(s) to advertiser_id and campaign_id
-        4. Use UPSERT mode with temporary table for deduplication
-        5. Make internalGoogleBigQueryLoader API call
+        1. Skip empty input DataFrame
+        2. Set advertiser_id and campaign_id as key(s)
+        3. Set cluster without partition
+        4. Initialize Google BigQuery loader
+        5. Upsert DataFrame into table
     ---
     Returns:
         None
-    """      
+    """
 
     if df.empty:
-        
+
         print(
             "⚠️ [LOADER] Empty TikTok Ads campaign metadata then loading will be suspended."
         )
-        
+
         return
 
     print(
-        "🔄 [LOADER] Triggering to load TikTok Ads campaign metadata with "
+        "🔄 [LOADER] Trigger to load TikTok Ads campaign metadata with "
         f"{len(df)} row(s) to Google BigQuery table "
         f"{direction}..."
-        )
-    
-    loader = internalGoogleBigqueryLoader()
+    )
+
+    loader = InternalGoogleBigqueryLoader()
 
     loader.load(
         df=df,
         direction=direction,
         mode="upsert",
         keys=[
-            "advertiser_id", 
-            "campaign_id"
+            "advertiser_id",
+            "campaign_id",
         ],
         partition=None,
         cluster=[

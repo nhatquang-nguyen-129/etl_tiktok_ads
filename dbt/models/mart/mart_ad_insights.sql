@@ -1,4 +1,4 @@
-{{ 
+{{
   config(
     alias = var('company') ~ '_table_tiktok_all_all_ad_performance',
     partition_by = {
@@ -7,7 +7,7 @@
     },
     cluster_by = ["advertiser_id", "ad_id"],
     tags = ['mart', 'tiktok', 'ad']
-  ) 
+  )
 }}
 
 select
@@ -31,11 +31,18 @@ select
     impressions,
     clicks,
     spend,
+    currency,
 
     result,
+    result_type,
     optimization_event,
+    optimization_goal,
     engaged_view_15s,
     purchase,
+    onsite_total_purchase,
+    onsite_shopping,
+    offline_shopping_events,
+    messaging_total_conversation_tiktok_direct_message,
 
     campaign_name,
     platform,

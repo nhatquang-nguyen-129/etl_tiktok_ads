@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[2]
+ROOT_FOLDER_LOCATION = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_FOLDER_LOCATION))
 
 import pandas as pd
@@ -12,14 +12,14 @@ def transform_ad_insights(
     Transform TikTok Ads ad insights
     ---
     Principles:
-        1. Validate input
-        2. Parse actions
-        3. No need to resolve results
-        4. Normalize date dimension
-        5. Enforce numeric schema
+        1. Validate input DataFrame columns
+        2. Copy input DataFrame safely
+        3. Convert metrics to numeric
+        4. Derive date, year and month
+        5. Drop raw stat_time_day column
     ---
     Returns:
-        1. DataFrame:
+        1. pandas.DataFrame:
             Enforced ad insights records
     """
 
@@ -62,11 +62,13 @@ def transform_ad_insights(
             "❌ [TRANSFORM] Failed to transform validated DataFrame for TikTok Ads ad insights due to missing required column(s) "
             f"{sorted(missing_cols)}"
         )
-    
+
+    df = df.copy()
+
     # Parse numeric metrics
     for col in [
-        "impressions", 
-        "clicks", 
+        "impressions",
+        "clicks",
         "spend",
         "result",
         "engaged_view_15s",
@@ -77,28 +79,31 @@ def transform_ad_insights(
         "purchase",
         "messaging_total_conversation_tiktok_direct_message",
     ]:
-        
+
         if col in df.columns:
-            
+
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+            # Fix metric types so every monthly table has the same schema
+            df[col] = df[col].astype("float64") if col == "spend" else df[col].round().astype("int64")
 
     # Parse date dimension
     if "stat_time_day" in df.columns:
-        
+
         dt = pd.to_datetime(df["stat_time_day"], errors="coerce", utc=True)
-        
+
         df["date"] = dt.dt.floor("D")
-        
+
         df["year"] = dt.dt.year
-        
+
         df["month"] = dt.dt.strftime("%Y-%m")
 
     # Add columns here when they are confirmed unnecessary
     df = df.drop(
         columns=[
             "stat_time_day"
-            ],
-        errors="ignore"
+        ],
+        errors="ignore",
     )
 
     print(

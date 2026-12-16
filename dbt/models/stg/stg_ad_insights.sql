@@ -1,8 +1,8 @@
-{{ 
+{{
   config(
     materialized = 'ephemeral',
     tags = ['stg', 'tiktok', 'ad']
-  ) 
+  )
 }}
 
 {% set company = var('company') %}
@@ -35,13 +35,16 @@ select
 
     cast(null as int64)   as impressions,
     cast(null as int64)   as clicks,
-    cast(null as numeric) as spend,
+    cast(null as float64) as spend,
 
     cast(null as int64)   as result,
-    cast(null as string)  as optimization_event,
 
     cast(null as int64)   as engaged_view_15s,
     cast(null as int64)   as purchase,
+    cast(null as int64)   as onsite_total_purchase,
+    cast(null as int64)   as onsite_shopping,
+    cast(null as int64)   as offline_shopping_events,
+    cast(null as int64)   as messaging_total_conversation_tiktok_direct_message,
 
     cast(null as date)    as date,
     cast(null as int64)   as year,
@@ -66,12 +69,16 @@ select
 
     impressions,
     clicks,
-    spend,
+    cast(spend as float64) as spend,
 
     result,
 
     engaged_view_15s,
-    purchase
+    purchase,
+    cast(onsite_total_purchase as int64) as onsite_total_purchase,
+    cast(onsite_shopping as int64) as onsite_shopping,
+    cast(offline_shopping_events as int64) as offline_shopping_events,
+    cast(messaging_total_conversation_tiktok_direct_message as int64) as messaging_total_conversation_tiktok_direct_message
 
 from `{{ target.project }}.{{ raw_schema }}.{{ table_name }}`
 {% if not loop.last %} union all {% endif %}

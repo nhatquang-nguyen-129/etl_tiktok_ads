@@ -1,8 +1,8 @@
-{{ 
+{{
   config(
     materialized = 'ephemeral',
     tags = ['int', 'tiktok', 'campaign']
-  ) 
+  )
 }}
 
 select
@@ -18,32 +18,47 @@ select
     insights.impressions,
     insights.clicks,
     insights.spend,
+    campaign.currency,
 
-    insights.result,
+    -- REACH result is deduplicated so impressions are used as a summable result
+    case
+        when campaign.optimization_goal = 'REACH' then insights.impressions
+        else insights.result
+    end as result,
+
+    case
+        when campaign.optimization_goal = 'REACH' then 'IMPRESSIONS'
+        else campaign.optimization_goal
+    end as result_type,
 
     insights.engaged_view_15s,
-    insights.purchase,    
+    insights.purchase,
+    insights.onsite_total_purchase,
+    insights.onsite_shopping,
+    insights.offline_shopping_events,
+    insights.messaging_total_conversation_tiktok_direct_message,
 
     campaign.campaign_name,
     campaign.advertiser_name,
     campaign.operation_status,
-    campaign.result_type,
+    campaign.objective_type,
+    campaign.optimization_goal,
 
     case
         when campaign.operation_status in (
-            'ENABLE', 
+            'ENABLE',
             'AUDIT'
             ) then '🟢'
 
         when campaign.operation_status in (
-            'DISABLE', 
+            'DISABLE',
             'PAUSED'
             ) then '⚪'
 
         when campaign.operation_status in (
-            'REJECT', 
-            'DELETE', 
-            'INVALID', 
+            'REJECT',
+            'DELETE',
+            'INVALID',
             'FROZEN'
             ) then '🔴'
 
@@ -61,6 +76,8 @@ select
     campaign.`group`
 
 from {{ ref('stg_campaign_insights') }} insights
-left join `{{ target.project }}.{{ var('company') }}_dataset_tiktok_api_raw.{{ var('company') }}_table_tiktok_{{ var('department') }}_{{ var('account') }}_campaign_metadata` campaign
-    on insights.advertiser_id = campaign.advertiser_id
-   and insights.campaign_id = campaign.campaign_id
+left join {{ ref('stg_campaign_metadata') }} campaign
+    on insights.department    = campaign.department
+   and insights.account       = campaign.account
+   and insights.advertiser_id = campaign.advertiser_id
+   and insights.campaign_id   = campaign.campaign_id
