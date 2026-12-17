@@ -13,8 +13,8 @@ def transform_ad_insights(
     ---
     Principles:
         1. Validate input DataFrame columns
-        2. Copy input DataFrame safely
-        3. Convert metrics to numeric
+        2. Convert metrics to numeric
+        3. Use impressions for REACH result
         4. Derive date, year and month
         5. Drop raw stat_time_day column
     ---
@@ -86,6 +86,17 @@ def transform_ad_insights(
 
             # Fix metric types so every monthly table has the same schema
             df[col] = df[col].astype("float64") if col == "spend" else df[col].round().astype("int64")
+
+    # Use impressions as result for REACH because deduplicated reach cannot be summed
+    if {
+        "objective_type",
+        "impressions",
+        "result",
+    }.issubset(df.columns):
+
+        reach_mask = df["objective_type"] == "REACH"
+
+        df.loc[reach_mask, "result"] = df.loc[reach_mask, "impressions"]
 
     # Parse date dimension
     if "stat_time_day" in df.columns:
