@@ -38,6 +38,7 @@ select
     cast(null as float64) as spend,
 
     cast(null as int64)   as result,
+    cast(null as string)  as objective_type,
 
     cast(null as int64)   as engaged_view_15s,
     cast(null as int64)   as purchase,
@@ -72,6 +73,7 @@ select
     cast(spend as float64) as spend,
 
     result,
+    cast(objective_type as string) as objective_type,
 
     engaged_view_15s,
     purchase,

@@ -25,7 +25,7 @@ Each file in `etl/` exposes exactly one public function named after the file. Th
 - Base URL `https://business-api.tiktok.com/open_api/v1.3/`, every endpoint uses `GET`.
 - Header `Access-Token` carries the token; timeout is `(30, 600)` seconds (connect, read).
 - `report`, `advertiser`, `campaign`, `adgroup` and `ad` endpoints receive parameters as a **JSON body** (`requests.get(..., json=payload)`).
-- `identity/get/`, `identity/video/info/` and `smart_plus/ad/get/` only read the **query string** (`params=`); a JSON body returns `40002 advertiser_id: value is required`. JSON-typed query parameters such as `filtering` are JSON-encoded strings.
+- `identity/get/`, `identity/video/info/`, `identity/video/get/` and `smart_plus/ad/get/` only read the **query string** (`params=`); a JSON body returns `40002 advertiser_id: value is required`. JSON-typed query parameters such as `filtering` are JSON-encoded strings.
 
 ### Endpoints
 
@@ -40,11 +40,12 @@ Each file in `etl/` exposes exactly one public function named after the file. Th
 | `smart_plus/ad/get/` | Ad metadata | Batches of 100 `smart_plus_ad_ids`, query string | `ad_name` of Smart+ ads |
 | `identity/get/` | Ad creative | Once per creative attempt, query string | `identity_id`, `identity_authorized_bc_id` |
 | `identity/video/info/` | Ad creative | One call per distinct TikTok post, query string | `video_detail.video_info.poster_url` |
+| `identity/video/get/` | Ad creative fallback | Only for posts where `identity/video/info/` returns `40000` (expired Spark Ads authorization). One listing per identity, query string, paginated by `cursor` / `has_more` (about 19 posts per page), at most 30 pages, stops once all posts are found | `video_list[].item_id`, `video_list[].video_info.poster_url` |
 
 ### Insights
 
 - `data_level` is `AUCTION_CAMPAIGN` or `AUCTION_AD`; dimensions are `campaign_id` or `ad_id` plus `stat_time_day`; `start_date` equals `end_date`.
-- Metrics: `result`, `spend`, `impressions`, `clicks`, `engaged_view_15s`, `purchase`, `complete_payment`, `onsite_total_purchase`, `offline_shopping_events`, `onsite_shopping`, `messaging_total_conversation_tiktok_direct_message`.
+- Metrics: `result`, `spend`, `impressions`, `clicks`, `engaged_view_15s`, `purchase`, `complete_payment`, `onsite_total_purchase`, `offline_shopping_events`, `onsite_shopping`, `messaging_total_conversation_tiktok_direct_message`, plus the attribute `objective_type` (campaign objective on every row). The report does not accept `optimization_goal`.
 - Pagination increments `page` until `data.page_info.total_page`, stops early on an empty page and, when `page_info` is missing, stops on a page shorter than `page_size`.
 - Each `data.list[]` item is flattened from `dimensions` and `metrics` into one row, with `advertiser_id` added.
 - **Campaign `result`:** the `AUCTION_CAMPAIGN` report always returns `result = 0`. `extract_campaign_insights` therefore requests an `AUCTION_ADGROUP` report for the same day (dimensions `adgroup_id`, `stat_time_day`; metrics `result`, `campaign_id`), sums `result` per campaign and day and overwrites the campaign `result`. The sum matches the sum of ad-level `result`.
@@ -79,7 +80,7 @@ Metadata and creative extracts never raise for a single ID. They always return a
 - `df.attrs["failed_*_ids"]`: IDs to request again (transient failures only)
 - `df.attrs["retryable"]`: `True` when that list is not empty
 
-The per-ID loop defers all remaining IDs after an HTTP 429 or after 3 transient failures (`EXTRACT_FAILED_LIMIT = 3`). A transient failure of `advertiser/info/` defers every ID. A transient failure of a batch call (`adgroup/get/`, `smart_plus/ad/get/`) defers the rows of that batch; a 429 defers every remaining batch. `"data": null` and `"list": null` are treated as empty lists. Observed codes in the non-retryable group: `40000` post not found or missing authorization, `40001` app lacks permission, `40002` invalid or missing parameter.
+The per-ID loop defers all remaining IDs after an HTTP 429 or after 3 transient failures (`EXTRACT_FAILED_LIMIT = 3`). A transient failure of `advertiser/info/` defers every ID. A transient failure of a batch call (`adgroup/get/`, `smart_plus/ad/get/`) defers the rows of that batch; a 429 defers every remaining batch. `"data": null` and `"list": null` are treated as empty lists. Observed codes in the non-retryable group: `40000` post not found or missing authorization (creative falls back to `identity/video/get/`, see the endpoint table), `40001` app lacks permission, `40002` invalid or missing parameter.
 
 ---
 
@@ -91,6 +92,7 @@ Every transform validates columns first (`required_cols` / `actual_cols` / `miss
 
 - Required column: `stat_time_day` only, because the request already fixes metrics and dates.
 - Metrics are parsed with `pd.to_numeric(..., errors="coerce").fillna(0)` (values such as `-` become `0`), then cast to fixed types: `spend` → `float64`, every other metric → `int64`. Every monthly table therefore has the same schema.
+- **REACH campaigns:** rows with `objective_type = REACH` get `result = impressions`. Reach is deduplicated by TikTok in an undisclosed way and cannot be summed across days, adgroups or ads, so it is never stored. `objective_type` is kept in the raw table.
 - `stat_time_day` becomes `date` (UTC timestamp floored to the day), `year` and `month` (`YYYY-MM`); `stat_time_day` is dropped. Dates are in the advertiser account time zone and are not converted.
 
 ### Campaign metadata

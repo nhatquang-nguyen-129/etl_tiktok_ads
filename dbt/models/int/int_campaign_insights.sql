@@ -20,14 +20,11 @@ select
     insights.spend,
     campaign.currency,
 
-    -- REACH result is deduplicated so impressions are used as a summable result
-    case
-        when campaign.optimization_goal = 'REACH' then insights.impressions
-        else insights.result
-    end as result,
+    insights.result,
 
+    -- Transform already uses impressions as result for REACH campaigns
     case
-        when campaign.optimization_goal = 'REACH' then 'IMPRESSIONS'
+        when insights.objective_type = 'REACH' then 'IMPRESSIONS'
         else campaign.optimization_goal
     end as result_type,
 

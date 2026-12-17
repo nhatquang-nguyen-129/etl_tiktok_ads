@@ -57,6 +57,7 @@ def extract_campaign_insights(
         "offline_shopping_events",
         "onsite_shopping",
         "messaging_total_conversation_tiktok_direct_message",
+        "objective_type",
     ]
 
     payload = {
