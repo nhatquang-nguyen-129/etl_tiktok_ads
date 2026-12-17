@@ -34,7 +34,7 @@ Each staging model lists matching raw tables through `INFORMATION_SCHEMA.TABLES`
 
 | Model | Raw tables | Notes |
 |---|---|---|
-| `stg_campaign_insights` | `%_campaign_m______` | `date` cast to `DATE`; `spend` cast to `FLOAT64`; 4 purchase and messaging metrics cast to `INT64` |
+| `stg_campaign_insights` | `%_campaign_m______` | `date` cast to `DATE`; `spend` cast to `FLOAT64`; 4 purchase and messaging metrics cast to `INT64`; `objective_type` |
 | `stg_ad_insights` | `%_ad_m______` | Same as campaign |
 | `stg_campaign_metadata` | `%_campaign_metadata` | One row per `department`, `account`, `advertiser_id`, `campaign_id` via `qualify row_number()` (both sub-DAGs write this table) |
 | `stg_ad_metadata` | `%_ad_metadata` | One row per `department`, `account`, `advertiser_id`, `ad_id` via `qualify row_number()` |
@@ -50,7 +50,7 @@ Each staging model lists matching raw tables through `INFORMATION_SCHEMA.TABLES`
 Business rules applied in `int_*`:
 
 - **Status:** `operation_status` is mapped to 🟢 `ENABLE` / `AUDIT`, ⚪ `DISABLE` / `PAUSED`, 🔴 `REJECT` / `DELETE` / `INVALID` / `FROZEN`, ❓ anything else or missing metadata.
-- **Result:** `result_type` is the `optimization_goal`. When the goal is `REACH`, `result` is replaced by `impressions` and `result_type` is `IMPRESSIONS`, because reach is deduplicated and cannot be summed across days or ads. `optimization_goal` keeps the original value.
+- **Result type:** rows whose insights `objective_type` is `REACH` get `result_type = IMPRESSIONS`, because the transform already stored `impressions` as their `result`. Other rows get `result_type = optimization_goal` from metadata. `optimization_goal` keeps the original value.
 
 ### Mart
 
