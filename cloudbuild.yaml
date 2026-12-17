@@ -1,6 +1,6 @@
 substitutions:
   _REGION: asia-southeast1
-  _IMAGE: asia-southeast1-docker.pkg.dev/data-ads-external-report-prod/etl-tiktok-ads/v2.1.0
+  _IMAGE: asia-southeast1-docker.pkg.dev/data-ads-external-report-prod/etl-tiktok-ads/v2.2.0
 
 steps:
   - name: 'gcr.io/cloud-builders/docker'
